@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="A clean, minimal space to write and manage your stories." />
+  <title>Papertrail — Your writing space</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="Papertrail home"><span class="brand-mark">p.</span><span>papertrail</span></a>
+      <p class="nav-label">WORKSPACE</p>
+      <nav class="main-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="all"><span class="nav-icon">▦</span> All stories <span class="nav-count" id="allCount">0</span></button>
+        <button class="nav-item" data-view="published"><span class="nav-icon">◉</span> Published</button>
+        <button class="nav-item" data-view="drafts"><span class="nav-icon">✎</span> Drafts</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-note"><span class="note-icon">✦</span><strong>Your ideas deserve a home.</strong><p>Make space for your next great story.</p></div>
+        <div class="profile"><div class="avatar">Y</div><div><strong>Your workspace</strong><small>Personal blog</small></div><span class="profile-dots">•••</span></div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="breadcrumb">Workspace <span>/</span> <strong id="breadcrumbTitle">All stories</strong></div>
+        <div class="top-actions"><span class="date-label" id="todayLabel"></span><button class="primary-btn" id="newBlogBtn"><span>＋</span> New story</button></div>
+      </header>
+
+      <section class="page-heading">
+        <div><p class="eyebrow">YOUR CREATIVE SPACE</p><h1 id="pageTitle">All stories<span class="heading-period">.</span></h1><p class="subheading">Collect your thoughts, shape your ideas, and share your perspective.</p></div>
+        <div class="heading-decoration" aria-hidden="true">✳</div>
+      </section>
+
+      <section class="stats-row" aria-label="Blog statistics">
+        <div class="stat-card"><span class="stat-label">TOTAL STORIES</span><strong id="totalStat">0</strong><span class="stat-foot">Everything you’ve written</span></div>
+        <div class="stat-card"><span class="stat-label">PUBLISHED</span><strong id="publishedStat">0</strong><span class="stat-foot">Out in the world</span></div>
+        <div class="stat-card"><span class="stat-label">DRAFTS</span><strong id="draftStat">0</strong><span class="stat-foot">Ideas in progress</span></div>
+      </section>
+
+      <section class="stories-section">
+        <div class="section-toolbar">
+          <div><h2>Your stories</h2><p id="resultLabel">Browse and manage your writing.</p></div>
+          <div class="toolbar-controls">
+            <label class="search-box"><span>⌕</span><input id="searchInput" type="search" placeholder="Search stories..." aria-label="Search stories"></label>
+            <select id="sortSelect" aria-label="Sort stories"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="az">Title A–Z</option></select>
+          </div>
+        </div>
+        <div class="category-row" id="categoryRow">
+          <button class="chip selected" data-category="All">All topics</button>
+          <button class="chip" data-category="Personal">Personal</button>
+          <button class="chip" data-category="Technology">Technology</button>
+          <button class="chip" data-category="Lifestyle">Lifestyle</button>
+          <button class="chip" data-category="Ideas">Ideas</button>
+        </div>
+        <div class="stories-grid" id="storiesGrid"></div>
+        <div class="empty-state hidden" id="emptyState"><div class="empty-icon">✎</div><h3 id="emptyTitle">A blank page is full of possibility.</h3><p id="emptyText">Create your first story and let the ideas flow.</p><button class="primary-btn" id="emptyCreateBtn">＋ Write your first story</button></div>
+      </section>
+      <footer class="footer"><span>Made for the love of writing.</span><span>Papertrail <b>·</b> Your thoughts, beautifully organised.</span></footer>
+    </main>
+  </div>
+
+  <div class="modal-backdrop hidden" id="editorModal" role="dialog" aria-modal="true" aria-labelledby="editorTitle">
+    <div class="editor-modal">
+      <div class="modal-header"><div><p class="eyebrow">THE WRITING ROOM</p><h2 id="editorTitle">Create a story</h2></div><button class="icon-btn" id="closeModalBtn" aria-label="Close editor">×</button></div>
+      <form id="blogForm">
+        <input type="hidden" id="blogId">
+        <label class="field-label" for="blogTitle">Story title</label>
+        <input class="title-input" id="blogTitle" maxlength="100" placeholder="Give your story a title..." required>
+        <div class="field-row">
+          <div class="field-group"><label class="field-label" for="blogCategory">Topic</label><select id="blogCategory"><option>Personal</option><option>Technology</option><option>Lifestyle</option><option>Ideas</option><option>Travel</option><option>Other</option></select></div>
+          <div class="field-group"><label class="field-label" for="blogStatus">Status</label><select id="blogStatus"><option value="draft">Draft</option><option value="published">Published</option></select></div>
+        </div>
+        <label class="field-label" for="blogExcerpt">Short description <span class="optional">(optional)</span></label>
+        <textarea id="blogExcerpt" class="excerpt-input" rows="2" maxlength="180" placeholder="A short introduction to your story..."></textarea>
+        <label class="field-label" for="blogContent">Your story</label>
+        <textarea id="blogContent" class="content-input" rows="12" placeholder="Start writing here..." required></textarea>
+        <div class="editor-footer"><span id="wordCount">0 words</span><div><button type="button" class="secondary-btn" id="cancelBtn">Cancel</button><button type="submit" class="primary-btn" id="saveBtn">Save story</button></div></div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="readerModal" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
+    <article class="reader-modal"><div class="reader-top"><span class="eyebrow" id="readerCategory">STORY</span><button class="icon-btn" id="closeReaderBtn" aria-label="Close story">×</button></div><h2 id="readerTitle"></h2><p class="reader-meta" id="readerMeta"></p><p class="reader-excerpt" id="readerExcerpt"></p><div class="reader-content" id="readerContent"></div><div class="reader-actions"><button class="secondary-btn" id="readerEditBtn">Edit story</button><button class="danger-btn" id="readerDeleteBtn">Delete</button></div></article>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="main.js"></script>
+</body>
+</html>
