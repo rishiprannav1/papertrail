@@ -3,14 +3,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base
 import models
-from routers import blogs
+from routers import blogs, auth
 
-# Create SQLite tables automatically if they don't exist
+# Create SQLite tables automatically (users + blogs)
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Papertrail Backend API")
 
-# Allow the frontend to communicate with this backend
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -19,7 +18,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Register blog routes
+# Register routers
+app.include_router(auth.router)
 app.include_router(blogs.router)
 
 

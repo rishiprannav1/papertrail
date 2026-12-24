@@ -1,10 +1,31 @@
-const API_BASE = 'http://127.0.0.1:8000/blogs';
+const API_ROOT = 'http://127.0.0.1:8000';
+const API_BASE = `${API_ROOT}/blogs`;
+const TOKEN_KEY = 'papertrail_token';
+
 const $ = (id) => document.getElementById(id);
 let blogs = [];
 let currentView = 'all';
 let currentCategory = 'All';
 let activeReaderId = null;
+let authMode = 'login';
 let toastTimer;
+
+function getToken() {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+function setToken(token) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+function authHeaders(extra = {}) {
+  const token = getToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
 
 function normalizeBlog(blog) {
   return {
@@ -15,9 +36,142 @@ function normalizeBlog(blog) {
   };
 }
 
+function setAuthMode(mode) {
+  authMode = mode;
+  const isRegister = mode === 'register';
+  $('authTitle').textContent = isRegister ? 'Create your account' : 'Sign in to your workspace';
+  $('authSubmitBtn').textContent = isRegister ? 'Sign up' : 'Log in';
+  $('authToggleBtn').textContent = isRegister ? 'Already have an account? Log in' : 'Need an account? Sign up';
+  $('authEmailGroup').classList.toggle('hidden', !isRegister);
+  $('authEmail').required = isRegister;
+  $('authError').classList.add('hidden');
+  $('authError').textContent = '';
+}
+
+function openAuthModal() {
+  $('authForm').reset();
+  setAuthMode('login');
+  $('authModal').classList.remove('hidden');
+  $('userBar').classList.add('hidden');
+  $('userBar').style.display = 'none';
+  document.body.style.overflow = 'hidden';
+  setTimeout(() => $('authUsername').focus(), 50);
+}
+
+function closeAuthModal() {
+  $('authModal').classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+function showUserBar(username) {
+  $('userBadge').textContent = `@${username}`;
+  $('userBar').classList.remove('hidden');
+  $('userBar').style.display = 'flex';
+}
+
+function handleUnauthorized() {
+  clearToken();
+  blogs = [];
+  closeEditor();
+  closeReader();
+  render();
+  openAuthModal();
+}
+
+async function checkSession() {
+  if (!getToken()) {
+    openAuthModal();
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_ROOT}/auth/me`, {
+      headers: authHeaders(),
+    });
+    if (response.status === 401) {
+      handleUnauthorized();
+      return;
+    }
+    if (!response.ok) throw new Error('Session check failed');
+    const user = await response.json();
+    closeAuthModal();
+    showUserBar(user.username);
+    await loadBlogs();
+  } catch (error) {
+    console.error(error);
+    showToast('Could not connect to backend. Is Uvicorn running?');
+  }
+}
+
+async function loginRequest(username, password) {
+  const formBody = new URLSearchParams({ username, password });
+  const response = await fetch(`${API_ROOT}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: formBody,
+  });
+
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.detail || 'Invalid username or password');
+  }
+
+  const data = await response.json();
+  setToken(data.access_token);
+}
+
+async function handleAuthSubmit(event) {
+  event.preventDefault();
+  const username = $('authUsername').value.trim();
+  const email = $('authEmail').value.trim();
+  const password = $('authPassword').value;
+
+  $('authError').classList.add('hidden');
+  $('authError').textContent = '';
+
+  try {
+    if (authMode === 'register') {
+      const regRes = await fetch(`${API_ROOT}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, email, password }),
+      });
+
+      if (!regRes.ok) {
+        const err = await regRes.json().catch(() => ({}));
+        throw new Error(err.detail || 'Registration failed');
+      }
+      showToast('Account created! Logging you in...');
+    }
+
+    await loginRequest(username, password);
+    await checkSession();
+    showToast(`Welcome back, ${username}!`);
+  } catch (error) {
+    $('authError').textContent = error.message;
+    $('authError').classList.remove('hidden');
+  }
+}
+
+function logout() {
+  clearToken();
+  blogs = [];
+  closeEditor();
+  closeReader();
+  render();
+  openAuthModal();
+  showToast('Logged out.');
+}
+
 async function loadBlogs() {
   try {
-    const response = await fetch(`${API_BASE}/`);
+    const response = await fetch(`${API_BASE}/`, {
+      headers: authHeaders(),
+    });
+    if (response.status === 401) {
+      handleUnauthorized();
+      return;
+    }
     if (!response.ok) throw new Error('Failed to load stories');
     const data = await response.json();
     blogs = data.map(normalizeBlog);
@@ -148,10 +302,14 @@ async function saveBlog(event) {
 
     const response = await fetch(url, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
     });
 
+    if (response.status === 401) {
+      handleUnauthorized();
+      return;
+    }
     if (!response.ok) throw new Error('Failed to save story');
     const saved = normalizeBlog(await response.json());
 
@@ -205,7 +363,14 @@ async function deleteBlog(id) {
   if (!confirm(`Delete “${blog.title}”? This cannot be undone.`)) return;
 
   try {
-    const response = await fetch(`${API_BASE}/${id}`, { method: 'DELETE' });
+    const response = await fetch(`${API_BASE}/${id}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
+    if (response.status === 401) {
+      handleUnauthorized();
+      return;
+    }
     if (!response.ok) throw new Error('Failed to delete story');
 
     blogs = blogs.filter(b => b.id !== String(id));
@@ -231,6 +396,13 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.chip').forEach(chip => chip.classList.toggle('selected', chip === btn));
     render();
   }));
+
+  // Auth events
+  $('authForm').addEventListener('submit', handleAuthSubmit);
+  $('authToggleBtn').addEventListener('click', () => setAuthMode(authMode === 'login' ? 'register' : 'login'));
+  $('logoutBtn').addEventListener('click', logout);
+
+  // Blog events
   $('newBlogBtn').addEventListener('click', () => openEditor());
   $('emptyCreateBtn').addEventListener('click', () => openEditor());
   $('closeModalBtn').addEventListener('click', closeEditor);
@@ -261,5 +433,6 @@ document.addEventListener('DOMContentLoaded', () => {
       closeReader();
     }
   });
-  loadBlogs();
+
+  checkSession();
 });

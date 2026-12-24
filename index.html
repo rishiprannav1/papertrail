@@ -88,7 +88,44 @@
   <div class="modal-backdrop hidden" id="readerModal" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
     <article class="reader-modal"><div class="reader-top"><span class="eyebrow" id="readerCategory">STORY</span><button class="icon-btn" id="closeReaderBtn" aria-label="Close story">×</button></div><h2 id="readerTitle"></h2><p class="reader-meta" id="readerMeta"></p><p class="reader-excerpt" id="readerExcerpt"></p><div class="reader-content" id="readerContent"></div><div class="reader-actions"><button class="secondary-btn" id="readerEditBtn">Edit story</button><button class="danger-btn" id="readerDeleteBtn">Delete</button></div></article>
   </div>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div id="userBar" class="hidden" style="position:fixed;top:16px;right:20px;z-index:40;display:none;align-items:center;gap:10px;background:#fff;border:1px solid #e5e7eb;padding:6px 12px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,0.06);font-size:13px;">
+  <span id="userBadge" style="font-weight:600;color:#111827;"></span>
+  <button type="button" id="logoutBtn" class="secondary-btn" style="padding:4px 10px;font-size:12px;">Log out</button>
+</div>
+
+<div class="modal-backdrop hidden" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <div class="editor-modal" style="max-width:420px;">
+    <div class="modal-header">
+      <div>
+        <p class="eyebrow">PAPERTRAIL ACCOUNT</p>
+        <h2 id="authTitle">Sign in to your workspace</h2>
+      </div>
+    </div>
+    <form id="authForm">
+      <label class="field-label" for="authUsername">Username</label>
+      <input class="title-input" id="authUsername" type="text" placeholder="Enter your username" required style="font-size:15px;padding:10px 12px;">
+
+      <div id="authEmailGroup" class="hidden" style="margin-top:12px;">
+        <label class="field-label" for="authEmail">Email</label>
+        <input class="title-input" id="authEmail" type="email" placeholder="you@example.com" style="font-size:15px;padding:10px 12px;">
+      </div>
+
+      <div style="margin-top:12px;">
+        <label class="field-label" for="authPassword">Password</label>
+        <input class="title-input" id="authPassword" type="password" placeholder="Enter your password" required style="font-size:15px;padding:10px 12px;">
+      </div>
+
+      <p id="authError" class="hidden" style="color:#dc2626;font-size:13px;margin-top:10px;"></p>
+
+      <div class="editor-footer" style="margin-top:18px;justify-content:space-between;align-items:center;">
+        <button type="button" id="authToggleBtn" class="text-action" style="font-size:13px;">Need an account? Sign up</button>
+        <button type="submit" class="primary-btn" id="authSubmitBtn">Log in</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="main.js"></script>
 </body>
 </html>
