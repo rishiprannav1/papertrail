@@ -2,29 +2,43 @@ const API_ROOT = 'http://127.0.0.1:8000';
 const API_BASE = `${API_ROOT}/blogs`;
 const TOKEN_KEY = 'papertrail_token';
 
+const WRITING_PROMPTS = [
+  { title: 'One quiet habit that changed my routine', category: 'Lifestyle' },
+  { title: 'A piece of technology I wish existed five years ago', category: 'Technology' },
+  { title: 'The most unexpected lesson from a project that went wrong', category: 'Ideas' },
+  { title: 'A place I visited that felt completely different from photos', category: 'Travel' },
+  { title: 'What I would tell my two-years-younger self over coffee', category: 'Personal' },
+  { title: 'Why simple tools often beat complicated ones', category: 'Ideas' },
+];
+
 const $ = (id) => document.getElementById(id);
 let blogs = [];
 let currentView = 'all';
 let currentCategory = 'All';
 let activeReaderId = null;
-let authMode = 'login';
+let verifiedEmail = '';
+let promptIndex = Math.floor(Math.random() * WRITING_PROMPTS.length);
 let toastTimer;
 
-function getToken() {
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-function setToken(token) {
-  localStorage.setItem(TOKEN_KEY, token);
-}
-
-function clearToken() {
-  localStorage.removeItem(TOKEN_KEY);
-}
-
+function getToken() { return localStorage.getItem(TOKEN_KEY); }
+function setToken(token) { localStorage.setItem(TOKEN_KEY, token); }
+function clearToken() { localStorage.removeItem(TOKEN_KEY); }
 function authHeaders(extra = {}) {
   const token = getToken();
   return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
+function estimateReadTime(text = '') {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  const mins = Math.max(1, Math.ceil(words / 200));
+  return `${mins} min read`;
+}
+
+function renderSparkPrompt() {
+  const prompt = WRITING_PROMPTS[promptIndex];
+  if ($('sparkPrompt')) {
+    $('sparkPrompt').textContent = `“${prompt.title}”`;
+  }
 }
 
 function normalizeBlog(blog) {
@@ -36,26 +50,50 @@ function normalizeBlog(blog) {
   };
 }
 
-function setAuthMode(mode) {
-  authMode = mode;
-  const isRegister = mode === 'register';
-  $('authTitle').textContent = isRegister ? 'Create your account' : 'Sign in to your workspace';
-  $('authSubmitBtn').textContent = isRegister ? 'Sign up' : 'Log in';
-  $('authToggleBtn').textContent = isRegister ? 'Already have an account? Log in' : 'Need an account? Sign up';
-  $('authEmailGroup').classList.toggle('hidden', !isRegister);
-  $('authEmail').required = isRegister;
-  $('authError').classList.add('hidden');
-  $('authError').textContent = '';
+function showAuthStep(step) {
+  const forms = ['loginForm', 'signupStep1Form', 'signupStep2Form', 'signupStep3Form'];
+  forms.forEach(id => $(id)?.classList.add('hidden'));
+  ['loginError', 'signupStep1Error', 'signupStep2Error', 'signupStep3Error'].forEach(id => {
+    if ($(id)) {
+      $(id).classList.add('hidden');
+      $(id).textContent = '';
+    }
+  });
+
+  if (step === 'login') {
+    $('authTitle').textContent = 'Sign in to your workspace';
+    $('loginForm').classList.remove('hidden');
+    setTimeout(() => $('loginUsername')?.focus(), 50);
+  } else if (step === 'step1') {
+    $('authTitle').textContent = 'Verify your Gmail';
+    $('signupStep1Form').classList.remove('hidden');
+    setTimeout(() => $('signupEmail')?.focus(), 50);
+  } else if (step === 'step2') {
+    $('authTitle').textContent = 'Enter verification OTP';
+    $('otpNotice').textContent = `We sent a 6-digit OTP to ${verifiedEmail}.`;
+    $('signupStep2Form').classList.remove('hidden');
+    $('otpInput').value = '';
+    setTimeout(() => $('otpInput')?.focus(), 50);
+  } else if (step === 'step3') {
+    $('authTitle').textContent = 'Finish creating account';
+    $('verifiedEmailBadge').textContent = `✓ Gmail verified: ${verifiedEmail}`;
+    $('signupStep3Form').classList.remove('hidden');
+    setTimeout(() => $('signupUsername')?.focus(), 50);
+  }
 }
 
 function openAuthModal() {
-  $('authForm').reset();
-  setAuthMode('login');
+  $('loginForm')?.reset();
+  $('signupStep1Form')?.reset();
+  $('signupStep2Form')?.reset();
+  $('signupStep3Form')?.reset();
+  verifiedEmail = '';
+  showAuthStep('login');
   $('authModal').classList.remove('hidden');
+  $('signInBtn')?.classList.remove('hidden');
   $('userBar').classList.add('hidden');
   $('userBar').style.display = 'none';
   document.body.style.overflow = 'hidden';
-  setTimeout(() => $('authUsername').focus(), 50);
 }
 
 function closeAuthModal() {
@@ -65,6 +103,7 @@ function closeAuthModal() {
 
 function showUserBar(username) {
   $('userBadge').textContent = `@${username}`;
+  $('signInBtn')?.classList.add('hidden');
   $('userBar').classList.remove('hidden');
   $('userBar').style.display = 'flex';
 }
@@ -85,9 +124,7 @@ async function checkSession() {
   }
 
   try {
-    const response = await fetch(`${API_ROOT}/auth/me`, {
-      headers: authHeaders(),
-    });
+    const response = await fetch(`${API_ROOT}/auth/me`, { headers: authHeaders() });
     if (response.status === 401) {
       handleUnauthorized();
       return;
@@ -99,7 +136,8 @@ async function checkSession() {
     await loadBlogs();
   } catch (error) {
     console.error(error);
-    showToast('Could not connect to backend. Is Uvicorn running?');
+    openAuthModal();
+    showToast('Could not connect to backend. Start Uvicorn first.');
   }
 }
 
@@ -120,36 +158,125 @@ async function loginRequest(username, password) {
   setToken(data.access_token);
 }
 
-async function handleAuthSubmit(event) {
+async function handleLoginSubmit(event) {
   event.preventDefault();
-  const username = $('authUsername').value.trim();
-  const email = $('authEmail').value.trim();
-  const password = $('authPassword').value;
-
-  $('authError').classList.add('hidden');
-  $('authError').textContent = '';
+  const username = $('loginUsername').value.trim();
+  const password = $('loginPassword').value;
+  $('loginError').classList.add('hidden');
 
   try {
-    if (authMode === 'register') {
-      const regRes = await fetch(`${API_ROOT}/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, email, password }),
-      });
-
-      if (!regRes.ok) {
-        const err = await regRes.json().catch(() => ({}));
-        throw new Error(err.detail || 'Registration failed');
-      }
-      showToast('Account created! Logging you in...');
-    }
-
     await loginRequest(username, password);
     await checkSession();
     showToast(`Welcome back, ${username}!`);
   } catch (error) {
-    $('authError').textContent = error.message;
-    $('authError').classList.remove('hidden');
+    $('loginError').textContent = error.message;
+    $('loginError').classList.remove('hidden');
+  }
+}
+
+async function sendOtpRequest(email) {
+  const res = await fetch(`${API_ROOT}/auth/send-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Could not send OTP');
+  }
+}
+
+async function handleStep1Submit(event) {
+  event.preventDefault();
+  const email = $('signupEmail').value.trim().toLowerCase();
+  $('signupStep1Error').classList.add('hidden');
+  const btn = $('sendOtpBtn');
+  btn.disabled = true;
+  btn.textContent = 'Sending OTP...';
+
+  try {
+    await sendOtpRequest(email);
+    verifiedEmail = email;
+    showToast('OTP sent to your Gmail!');
+    showAuthStep('step2');
+  } catch (error) {
+    $('signupStep1Error').textContent = error.message;
+    $('signupStep1Error').classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Verify Gmail';
+  }
+}
+
+async function handleStep2Submit(event) {
+  event.preventDefault();
+  const otp = $('otpInput').value.trim();
+  $('signupStep2Error').classList.add('hidden');
+  const btn = $('verifyOtpBtn');
+  btn.disabled = true;
+  btn.textContent = 'Verifying...';
+
+  try {
+    const res = await fetch(`${API_ROOT}/auth/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: verifiedEmail, otp }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Invalid OTP');
+    }
+    showToast('Gmail verified! Now set your username & password.');
+    showAuthStep('step3');
+  } catch (error) {
+    $('signupStep2Error').textContent = error.message;
+    $('signupStep2Error').classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Verify OTP';
+  }
+}
+
+async function handleResendOtp() {
+  if (!verifiedEmail) return;
+  $('signupStep2Error').classList.add('hidden');
+  try {
+    await sendOtpRequest(verifiedEmail);
+    showToast('New OTP sent to your Gmail!');
+  } catch (error) {
+    $('signupStep2Error').textContent = error.message;
+    $('signupStep2Error').classList.remove('hidden');
+  }
+}
+
+async function handleStep3Submit(event) {
+  event.preventDefault();
+  const username = $('signupUsername').value.trim();
+  const password = $('signupPassword').value;
+  $('signupStep3Error').classList.add('hidden');
+  const btn = $('createAccountBtn');
+  btn.disabled = true;
+  btn.textContent = 'Creating...';
+
+  try {
+    const res = await fetch(`${API_ROOT}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, email: verifiedEmail, password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Could not create account');
+    }
+    await loginRequest(username, password);
+    await checkSession();
+    showToast(`Account created! Welcome, ${username}!`);
+  } catch (error) {
+    $('signupStep3Error').textContent = error.message;
+    $('signupStep3Error').classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Create Account';
   }
 }
 
@@ -165,9 +292,7 @@ function logout() {
 
 async function loadBlogs() {
   try {
-    const response = await fetch(`${API_BASE}/`, {
-      headers: authHeaders(),
-    });
+    const response = await fetch(`${API_BASE}/`, { headers: authHeaders() });
     if (response.status === 401) {
       handleUnauthorized();
       return;
@@ -230,14 +355,20 @@ function render() {
   const list = visibleBlogs();
   $('storiesGrid').innerHTML = list.map(blog => `
     <article class="story-card">
-      <div class="card-top"><span class="category-tag">${escapeHTML(blog.category)}</span><span class="status-tag ${blog.status}">${blog.status === 'published' ? '● Published' : '○ Draft'}</span></div>
+      <div class="card-top">
+        <span class="category-tag" data-cat="${escapeHTML(blog.category)}">${escapeHTML(blog.category)}</span>
+        <span class="status-tag ${blog.status}">${blog.status === 'published' ? '● Published' : '○ Draft'}</span>
+      </div>
       <h3>${escapeHTML(blog.title)}</h3>
       <p class="excerpt">${escapeHTML(blog.excerpt || blog.content.slice(0, 150))}</p>
-      <div class="card-bottom"><span class="card-date">Updated ${formatDate(blog.updatedAt)}</span><div class="card-actions">
-        <button class="text-action" data-action="read" data-id="${blog.id}">Read</button>
-        <button class="text-action" data-action="edit" data-id="${blog.id}">Edit</button>
-        <button class="text-action" data-action="delete" data-id="${blog.id}">Delete</button>
-      </div></div>
+      <div class="card-bottom">
+        <span class="card-date">${formatDate(blog.updatedAt)} · ${estimateReadTime(blog.content)}</span>
+        <div class="card-actions">
+          <button class="text-action" data-action="read" data-id="${blog.id}">Read</button>
+          <button class="text-action" data-action="edit" data-id="${blog.id}">Edit</button>
+          <button class="text-action" data-action="delete" data-id="${blog.id}">Delete</button>
+        </div>
+      </div>
     </article>`).join('');
   const empty = list.length === 0;
   $('emptyState').classList.toggle('hidden', !empty);
@@ -263,11 +394,11 @@ function setView(view) {
   render();
 }
 
-function openEditor(blog = null) {
+function openEditor(blog = null, prefill = null) {
   $('blogForm').reset();
   $('blogId').value = blog?.id || '';
-  $('blogTitle').value = blog?.title || '';
-  $('blogCategory').value = blog?.category || 'Personal';
+  $('blogTitle').value = blog?.title || prefill?.title || '';
+  $('blogCategory').value = blog?.category || prefill?.category || 'Personal';
   $('blogStatus').value = blog?.status || 'draft';
   $('blogExcerpt').value = blog?.excerpt || '';
   $('blogContent').value = blog?.content || '';
@@ -276,7 +407,7 @@ function openEditor(blog = null) {
   updateWordCount();
   $('editorModal').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
-  setTimeout(() => $('blogTitle').focus(), 50);
+  setTimeout(() => (prefill ? $('blogContent') : $('blogTitle')).focus(), 50);
 }
 
 function closeEditor() {
@@ -336,7 +467,7 @@ function openReader(id) {
   activeReaderId = String(id);
   $('readerCategory').textContent = blog.category.toUpperCase();
   $('readerTitle').textContent = blog.title;
-  $('readerMeta').textContent = `${blog.status === 'published' ? 'Published' : 'Draft'} · Updated ${formatDate(blog.updatedAt)}`;
+  $('readerMeta').textContent = `${blog.status === 'published' ? 'Published' : 'Draft'} · Updated ${formatDate(blog.updatedAt)} · ${estimateReadTime(blog.content)}`;
   $('readerExcerpt').textContent = blog.excerpt;
   $('readerExcerpt').classList.toggle('hidden', !blog.excerpt);
   $('readerContent').textContent = blog.content;
@@ -384,12 +515,23 @@ async function deleteBlog(id) {
 }
 
 function updateWordCount() {
-  const words = $('blogContent').value.trim().split(/\s+/).filter(Boolean).length;
-  $('wordCount').textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
+  const text = $('blogContent').value.trim();
+  const words = text.split(/\s+/).filter(Boolean).length;
+  $('wordCount').textContent = `${words} ${words === 1 ? 'word' : 'words'} · ${estimateReadTime(text)}`;
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   $('todayLabel').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
+  renderSparkPrompt();
+
+  $('shufflePromptBtn')?.addEventListener('click', () => {
+    promptIndex = (promptIndex + 1) % WRITING_PROMPTS.length;
+    renderSparkPrompt();
+  });
+  $('usePromptBtn')?.addEventListener('click', () => {
+    openEditor(null, WRITING_PROMPTS[promptIndex]);
+  });
+
   document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('click', () => setView(btn.dataset.view)));
   document.querySelectorAll('.chip').forEach(btn => btn.addEventListener('click', () => {
     currentCategory = btn.dataset.category;
@@ -397,9 +539,16 @@ document.addEventListener('DOMContentLoaded', () => {
     render();
   }));
 
-  // Auth events
-  $('authForm').addEventListener('submit', handleAuthSubmit);
-  $('authToggleBtn').addEventListener('click', () => setAuthMode(authMode === 'login' ? 'register' : 'login'));
+  // Auth & 3-step Signup events
+  $('signInBtn')?.addEventListener('click', openAuthModal);
+  $('loginForm').addEventListener('submit', handleLoginSubmit);
+  $('goToSignupBtn').addEventListener('click', () => showAuthStep('step1'));
+  document.querySelectorAll('.go-to-login').forEach(btn => btn.addEventListener('click', () => showAuthStep('login')));
+  $('signupStep1Form').addEventListener('submit', handleStep1Submit);
+  $('signupStep2Form').addEventListener('submit', handleStep2Submit);
+  $('resendOtpBtn').addEventListener('click', handleResendOtp);
+  $('changeEmailBtn').addEventListener('click', () => showAuthStep('step1'));
+  $('signupStep3Form').addEventListener('submit', handleStep3Submit);
   $('logoutBtn').addEventListener('click', logout);
 
   // Blog events
