@@ -1,6 +1,7 @@
 const API_ROOT = 'http://127.0.0.1:8000';
 const API_BASE = `${API_ROOT}/blogs`;
 const TOKEN_KEY = 'papertrail_token';
+const PREFS_KEY = 'papertrail_prefs';
 
 const WRITING_PROMPTS = [
   { title: 'One quiet habit that changed my routine', category: 'Lifestyle' },
@@ -17,8 +18,84 @@ let currentView = 'all';
 let currentCategory = 'All';
 let activeReaderId = null;
 let verifiedEmail = '';
+let currentUser = null;
 let promptIndex = Math.floor(Math.random() * WRITING_PROMPTS.length);
 let toastTimer;
+
+
+function getPrefs() {
+  try {
+    return {
+      defaultCategory: 'Personal',
+      defaultStatus: 'draft',
+      readerSize: '16px',
+      ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'),
+    };
+  } catch {
+    return { defaultCategory: 'Personal', defaultStatus: 'draft', readerSize: '16px' };
+  }
+}
+
+function applyPrefs() {
+  const prefs = getPrefs();
+  if ($('readerContent')) {
+    $('readerContent').style.fontSize = prefs.readerSize;
+  }
+}
+
+function updateSidebarAccount(user) {
+  currentUser = user;
+  if (user) {
+    const initial = (user.username || '?')[0].toUpperCase();
+    if ($('sidebarAvatar')) $('sidebarAvatar').textContent = initial;
+    if ($('sidebarUsername')) $('sidebarUsername').textContent = `@${user.username}`;
+    if ($('sidebarEmail')) $('sidebarEmail').textContent = user.email || '';
+    if ($('sidebarLoggedInActions')) $('sidebarLoggedInActions').style.display = 'flex';
+    if ($('sidebarLoggedOutActions')) $('sidebarLoggedOutActions').style.display = 'none';
+  } else {
+    if ($('sidebarAvatar')) $('sidebarAvatar').textContent = '?';
+    if ($('sidebarUsername')) $('sidebarUsername').textContent = 'Guest';
+    if ($('sidebarEmail')) $('sidebarEmail').textContent = 'Not signed in';
+    if ($('sidebarLoggedInActions')) $('sidebarLoggedInActions').style.display = 'none';
+    if ($('sidebarLoggedOutActions')) $('sidebarLoggedOutActions').style.display = 'flex';
+  }
+}
+
+function openSettingsModal() {
+  if (!currentUser) {
+    openAuthModal();
+    return;
+  }
+  const prefs = getPrefs();
+  $('settingsAvatar').textContent = (currentUser.username || '?')[0].toUpperCase();
+  $('settingsUsername').textContent = `@${currentUser.username}`;
+  $('settingsEmail').textContent = currentUser.email || '';
+  const joined = currentUser.created_at ? ` · Joined ${formatDate(currentUser.created_at)}` : '';
+  $('settingsJoined').textContent = `✓ Verified Gmail${joined}`;
+  $('prefDefaultCategory').value = prefs.defaultCategory;
+  $('prefDefaultStatus').value = prefs.defaultStatus;
+  $('prefReaderSize').value = prefs.readerSize;
+  $('settingsModal').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeSettingsModal() {
+  $('settingsModal')?.classList.add('hidden');
+  document.body.style.overflow = '';
+}
+
+function saveSettings(event) {
+  event.preventDefault();
+  const prefs = {
+    defaultCategory: $('prefDefaultCategory').value,
+    defaultStatus: $('prefDefaultStatus').value,
+    readerSize: $('prefReaderSize').value,
+  };
+  localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  applyPrefs();
+  closeSettingsModal();
+  showToast('Workspace settings saved.');
+}
 
 function getToken() { return localStorage.getItem(TOKEN_KEY); }
 function setToken(token) { localStorage.setItem(TOKEN_KEY, token); }
@@ -114,6 +191,7 @@ function handleUnauthorized() {
   closeEditor();
   closeReader();
   render();
+  updateSidebarAccount(null);
   openAuthModal();
 }
 
@@ -133,6 +211,7 @@ async function checkSession() {
     const user = await response.json();
     closeAuthModal();
     showUserBar(user.username);
+    updateSidebarAccount(user);
     await loadBlogs();
   } catch (error) {
     console.error(error);
@@ -286,6 +365,8 @@ function logout() {
   closeEditor();
   closeReader();
   render();
+  closeSettingsModal();
+  updateSidebarAccount(null);
   openAuthModal();
   showToast('Logged out.');
 }
@@ -398,8 +479,9 @@ function openEditor(blog = null, prefill = null) {
   $('blogForm').reset();
   $('blogId').value = blog?.id || '';
   $('blogTitle').value = blog?.title || prefill?.title || '';
-  $('blogCategory').value = blog?.category || prefill?.category || 'Personal';
-  $('blogStatus').value = blog?.status || 'draft';
+  const prefs = getPrefs();
+  $('blogCategory').value = blog?.category || prefill?.category || prefs.defaultCategory;
+  $('blogStatus').value = blog?.status || prefs.defaultStatus;
   $('blogExcerpt').value = blog?.excerpt || '';
   $('blogContent').value = blog?.content || '';
   $('editorTitle').textContent = blog ? 'Edit your story' : 'Create a story';
@@ -581,6 +663,20 @@ document.addEventListener('DOMContentLoaded', () => {
       closeEditor();
       closeReader();
     }
+  });
+
+
+  // Sidebar account & Settings modal events
+  applyPrefs();
+  $('openSettingsBtn')?.addEventListener('click', openSettingsModal);
+  $('sidebarLogoutBtn')?.addEventListener('click', logout);
+  $('sidebarSignInBtn')?.addEventListener('click', openAuthModal);
+  $('closeSettingsBtn')?.addEventListener('click', closeSettingsModal);
+  $('cancelSettingsBtn')?.addEventListener('click', closeSettingsModal);
+  $('settingsLogoutBtn')?.addEventListener('click', logout);
+  $('settingsForm')?.addEventListener('submit', saveSettings);
+  $('settingsModal')?.addEventListener('click', event => {
+    if (event.target === $('settingsModal')) closeSettingsModal();
   });
 
   checkSession();

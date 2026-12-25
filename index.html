@@ -39,9 +39,21 @@
         </button>
       </nav>
 
-      <div class="sidebar-note">
-        <p class="note-eyebrow">WRITER'S HABIT</p>
-        <p class="note-copy">Great stories start as messy drafts. Write freely, polish later.</p>
+      <div class="sidebar-account" id="sidebarAccount">
+        <div class="account-top">
+          <div class="account-avatar" id="sidebarAvatar">?</div>
+          <div class="account-meta">
+            <strong id="sidebarUsername">Guest</strong>
+            <span id="sidebarEmail">Not signed in</span>
+          </div>
+        </div>
+        <div class="account-actions" id="sidebarLoggedInActions" style="display:none;">
+          <button type="button" class="account-btn" id="openSettingsBtn">⚙ Settings</button>
+          <button type="button" class="account-btn account-logout" id="sidebarLogoutBtn">Log out</button>
+        </div>
+        <div class="account-actions" id="sidebarLoggedOutActions">
+          <button type="button" class="account-btn account-signin" id="sidebarSignInBtn">Sign in / Sign up</button>
+        </div>
       </div>
     </aside>
 
@@ -141,6 +153,11 @@
           <p id="emptyText">Create your first story and let the ideas flow.</p>
           <button class="primary-btn" id="emptyCreateBtn">＋ Write your first story</button>
         </div>
+      </section>
+
+            <section class="habit-strip" aria-label="Writer's habit">
+        <span class="note-eyebrow">WRITER'S HABIT</span>
+        <p class="habit-copy">Great stories start as messy drafts. Write freely, polish later.</p>
       </section>
 
       <footer class="footer">
@@ -316,6 +333,68 @@
         <div class="editor-footer auth-footer">
           <button type="button" class="text-action go-to-login">Back to Log in</button>
           <button type="submit" class="primary-btn" id="createAccountBtn">Create Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+    <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="editor-modal settings-modal">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">ACCOUNT &amp; PREFERENCES</p>
+          <h2 id="settingsTitle">Workspace settings</h2>
+        </div>
+        <button class="icon-btn" id="closeSettingsBtn" aria-label="Close settings">✕</button>
+      </div>
+
+      <div class="settings-profile-card">
+        <div class="account-avatar lg" id="settingsAvatar">?</div>
+        <div>
+          <strong id="settingsUsername">@username</strong>
+          <p id="settingsEmail" class="settings-sub">email@gmail.com</p>
+          <span class="verified-pill" id="settingsJoined">✓ Verified Gmail</span>
+        </div>
+      </div>
+
+      <form id="settingsForm">
+        <div class="field-row">
+          <div class="field-group">
+            <label class="field-label" for="prefDefaultCategory">Default topic for new stories</label>
+            <select id="prefDefaultCategory">
+              <option>Personal</option>
+              <option>Technology</option>
+              <option>Lifestyle</option>
+              <option>Ideas</option>
+              <option>Travel</option>
+              <option>Other</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="prefDefaultStatus">Default story status</label>
+            <select id="prefDefaultStatus">
+              <option value="draft">Draft</option>
+              <option value="published">Published</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group" style="margin-bottom:16px;">
+          <label class="field-label" for="prefReaderSize">Reader text size</label>
+          <select id="prefReaderSize">
+            <option value="15px">Compact (15px)</option>
+            <option value="16px">Standard (16px)</option>
+            <option value="18px">Comfortable (18px)</option>
+          </select>
+        </div>
+
+        <div class="editor-footer">
+          <button type="button" class="danger-btn" id="settingsLogoutBtn">Log out</button>
+          <div class="editor-footer-actions">
+            <button type="button" class="secondary-btn" id="cancelSettingsBtn">Cancel</button>
+            <button type="submit" class="primary-btn">Save settings</button>
+          </div>
         </div>
       </form>
     </div>

@@ -1084,3 +1084,171 @@ select:focus {
     grid-template-columns: 1fr;
   }
 }
+
+/* Bottom-left Sidebar Account Card */
+.sidebar-account {
+  margin-top: auto;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.account-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.account-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: 'Fraunces', Georgia, serif;
+  font-weight: 700;
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  text-transform: uppercase;
+}
+
+.account-avatar.lg {
+  width: 48px;
+  height: 48px;
+  font-size: 20px;
+}
+
+.account-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.account-meta strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-meta span {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.account-btn {
+  flex: 1;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.account-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.account-btn.account-logout:hover {
+  background: var(--danger-soft);
+  border-color: #fecaca;
+  color: var(--danger);
+}
+
+.account-btn.account-signin {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.account-btn.account-signin:hover {
+  background: var(--accent-hover);
+  color: #ffffff;
+}
+
+/* Relocated Writer's Habit Strip */
+.habit-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 20px;
+}
+
+.habit-strip .note-eyebrow {
+  margin-bottom: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--warm-soft);
+}
+
+.habit-copy {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+/* Settings Modal */
+.settings-modal {
+  max-width: 520px;
+}
+
+.settings-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  margin-bottom: 20px;
+}
+
+.settings-profile-card strong {
+  display: block;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.settings-sub {
+  font-size: 13px;
+  color: var(--ink-soft);
+  margin-bottom: 6px;
+}
+
+.verified-pill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
