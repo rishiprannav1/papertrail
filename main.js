@@ -34,6 +34,7 @@ let communityFeedScope = 'all';
 let myProfileData = null;
 let writersList = [];
 let activeReaderBlog = null;
+let activeProfileModalUsername = null;
 let editorImages = [];
 let notificationsList = [];
 let unreadNotifCount = 0;
@@ -767,6 +768,7 @@ async function toggleSubscribeNewsletter(authorId) {
 
 async function openAuthorProfileModal(username) {
   if (!username) return;
+  activeProfileModalUsername = username;
   try {
     const res = await fetch(`${API_ROOT}/community/profiles/${encodeURIComponent(username)}`, {
       headers: authHeaders(),
@@ -2976,14 +2978,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const followBtn = event.target.closest('[data-follow-user]');
     if (followBtn) {
       toggleFollowUser(Number(followBtn.dataset.followUser)).then(() => {
-        if (activeReaderBlog?.author_username) openAuthorProfileModal(activeReaderBlog.author_username);
+        if (activeProfileModalUsername) openAuthorProfileModal(activeProfileModalUsername);
       });
       return;
     }
     const subBtn = event.target.closest('[data-subscribe-user]');
     if (subBtn) {
       toggleSubscribeNewsletter(Number(subBtn.dataset.subscribeUser)).then(() => {
-        if (activeReaderBlog?.author_username) openAuthorProfileModal(activeReaderBlog.author_username);
+        if (activeProfileModalUsername) openAuthorProfileModal(activeProfileModalUsername);
       });
       return;
     }
