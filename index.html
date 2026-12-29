@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Papertrail — Editorial Writing Studio</title>
+  <link rel="icon" type="image/svg+xml" href="assets/papertrail-logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -11,14 +12,22 @@
 </head>
 <body>
   <div class="app-shell">
+    <!-- Mobile Drawer Backdrop -->
+    <div class="sidebar-backdrop hidden" id="sidebarBackdrop" aria-hidden="true"></div>
+
     <!-- Sidebar -->
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-mark">P</div>
-        <div>
-          <span class="brand-name">Papertrail</span>
-          <span class="brand-tagline">Writing Studio</span>
+    <aside class="sidebar" id="appSidebar">
+      <div class="brand-row">
+        <div class="brand">
+          <div class="brand-mark brand-mark-logo" aria-hidden="true">
+            <img src="assets/papertrail-logo.svg" alt="Papertrail logo">
+          </div>
+          <div>
+            <span class="brand-name">Papertrail</span>
+            <span class="brand-tagline">Writing Studio</span>
+          </div>
         </div>
+        <button type="button" class="icon-btn sidebar-close-btn" id="closeSidebarBtn" aria-label="Close menu">✕</button>
       </div>
 
       <button class="primary-btn sidebar-cta" id="newBlogBtn">
@@ -37,10 +46,45 @@
         <button class="nav-item" data-view="drafts">
           <span class="nav-text">Drafts</span>
         </button>
+        <p class="nav-label" style="margin-top:14px;">COMMUNITY</p>
+        <button class="nav-item" data-view="feed">
+          <span class="nav-text">Feed</span>
+        </button>
+        <button class="nav-item" data-view="community">
+          <span class="nav-text">Community reader</span>
+        </button>
+        <button class="nav-item" data-view="bookmarks">
+          <span class="nav-text">Bookmarks</span>
+          <span class="nav-badge" id="bookmarkCount">0</span>
+        </button>
+        <button class="nav-item" data-view="likes">
+          <span class="nav-text">Liked stories</span>
+          <span class="nav-badge" id="likedCount">0</span>
+        </button>
+        <button class="nav-item" data-view="profile">
+          <span class="nav-text">My profile</span>
+        </button>
+        <p class="nav-label" style="margin-top:14px;">REACH</p>
+        <button class="nav-item" data-view="notifications">
+          <span class="nav-text">Notifications</span>
+          <span class="nav-badge badge-warn" id="notifCount">0</span>
+        </button>
+        <button class="nav-item" data-view="newsletters">
+          <span class="nav-text">Newsletters</span>
+        </button>
+        <p class="nav-label" style="margin-top:14px;">MODERATION</p>
+        <button class="nav-item" data-view="moderation">
+          <span class="nav-text">Moderation</span>
+          <span class="nav-badge badge-warn" id="moderationCount">0</span>
+        </button>
+        <button class="nav-item" data-view="spam">
+          <span class="nav-text">Spam filter</span>
+          <span class="nav-badge badge-danger" id="spamCount">0</span>
+        </button>
       </nav>
 
       <div class="sidebar-account" id="sidebarAccount">
-        <div class="account-top">
+        <div class="account-top clickable-account" id="sidebarAccountTrigger" role="button" tabindex="0" title="Open profile &amp; settings">
           <div class="account-avatar" id="sidebarAvatar">?</div>
           <div class="account-meta">
             <strong id="sidebarUsername">Guest</strong>
@@ -60,14 +104,24 @@
     <!-- Main Content -->
     <main class="main-area">
       <header class="topbar">
-        <div class="breadcrumbs">
-          <span>Papertrail</span>
-          <span class="crumb-sep">/</span>
-          <strong id="breadcrumbTitle">All stories</strong>
+        <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-menu-btn" id="mobileMenuBtn" aria-label="Open menu" aria-expanded="false">☰</button>
+          <div class="breadcrumbs">
+            <span class="crumb-root">Papertrail</span>
+            <span class="crumb-sep">/</span>
+            <strong id="breadcrumbTitle">All stories</strong>
+          </div>
         </div>
 
         <div class="topbar-right">
           <span class="date-pill" id="todayLabel"></span>
+          <button type="button" class="icon-pill-btn" id="openCategoryModalBtn" title="Create category" aria-label="Create category">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+              <line x1="7" y1="7" x2="7.01" y2="7"></line>
+            </svg>
+            <span>+</span>
+          </button>
           <button type="button" id="signInBtn" class="primary-btn" style="padding:7px 15px;font-size:13px;">Sign in / Sign up</button>
           <div id="userBar" class="user-pill hidden" style="display:none;">
             <span class="user-dot"></span>
@@ -116,7 +170,7 @@
       </section>
 
       <!-- Stories Section -->
-      <section class="stories-section">
+      <section class="stories-section" id="storiesSection">
         <div class="section-toolbar">
           <div>
             <h2>Your stories</h2>
@@ -127,6 +181,11 @@
               <span class="search-icon">⌕</span>
               <input id="searchInput" type="search" placeholder="Search titles, topics, words..." aria-label="Search stories">
             </label>
+            <select id="spamFilterSelect" aria-label="Spam filter">
+              <option value="hide">Hide spam</option>
+              <option value="all">Include spam</option>
+              <option value="only">Spam only</option>
+            </select>
             <select id="sortSelect" aria-label="Sort stories">
               <option value="newest">Newest first</option>
               <option value="oldest">Oldest first</option>
@@ -145,6 +204,11 @@
           <button class="chip" data-category="Other">Other</button>
         </div>
 
+        <div class="community-tabs hidden" id="communityTabs">
+          <button type="button" class="chip selected" data-feed-scope="all">All stories</button>
+          <button type="button" class="chip" data-feed-scope="following">Following</button>
+        </div>
+
         <div class="stories-grid" id="storiesGrid"></div>
 
         <div class="empty-state hidden" id="emptyState">
@@ -152,6 +216,297 @@
           <h3 id="emptyTitle">A blank page is full of possibility.</h3>
           <p id="emptyText">Create your first story and let the ideas flow.</p>
           <button class="primary-btn" id="emptyCreateBtn">＋ Write your first story</button>
+        </div>
+      </section>
+
+      <!-- Community Profile & Writers Section -->
+      <section class="profile-section hidden" id="profileSection" aria-label="Community profile">
+        <div class="profile-hero-card">
+          <div class="profile-hero-top">
+            <div class="profile-avatar-xl" id="myProfileAvatar">?</div>
+            <div class="profile-hero-info">
+              <h2 id="myProfileDisplayName">Your Name</h2>
+              <p class="profile-handle" id="myProfileHandle">@username</p>
+              <p class="profile-bio" id="myProfileBio">Add a short bio so readers know what you write about.</p>
+              <div class="profile-meta-row" id="myProfileMeta"></div>
+            </div>
+            <button type="button" class="secondary-btn" id="editProfileToggleBtn">Edit profile</button>
+          </div>
+          <div class="profile-stats-bar">
+            <button type="button" class="profile-stat-btn" id="myFollowersBtn">
+              <strong id="myFollowersCount">0</strong>
+              <span>Followers</span>
+            </button>
+            <button type="button" class="profile-stat-btn" id="myFollowingBtn">
+              <strong id="myFollowingCount">0</strong>
+              <span>Following</span>
+            </button>
+            <div class="profile-stat-btn static">
+              <strong id="myPublishedCount">0</strong>
+              <span>Published stories</span>
+            </div>
+          </div>
+
+          <form id="profileEditForm" class="profile-edit-form hidden">
+            <div class="field-row">
+              <div class="field-group">
+                <label class="field-label" for="profDisplayName">Display name</label>
+                <input class="title-input" id="profDisplayName" type="text" maxlength="120" placeholder="Your full name or pen name">
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="profLocation">Location</label>
+                <input class="title-input" id="profLocation" type="text" maxlength="100" placeholder="e.g. Bengaluru, India">
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="profWebsite">Website</label>
+              <input class="title-input" id="profWebsite" type="text" maxlength="255" placeholder="https://your-site.com">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="profBio">Bio</label>
+              <textarea id="profBio" class="excerpt-input" rows="3" maxlength="400" placeholder="Tell readers what you like to write and read..."></textarea>
+            </div>
+            <div class="inline-composer-actions">
+              <button type="button" class="secondary-btn" id="cancelProfileEditBtn">Cancel</button>
+              <button type="submit" class="primary-btn">Save profile</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="mod-group">
+          <div class="mod-group-head">
+            <h3>Writers in Papertrail</h3>
+            <span class="mod-group-count" id="writersCountLabel">0 writers</span>
+          </div>
+          <div class="writers-grid" id="writersGrid"></div>
+        </div>
+
+        <div class="mod-group">
+          <div class="mod-group-head">
+            <h3>My published stories</h3>
+            <span class="mod-group-count" id="myProfileStoriesCount">0 stories</span>
+          </div>
+          <div class="stories-grid" id="myProfileStoriesGrid"></div>
+        </div>
+      </section>
+
+      <!-- Vertical Social Feed Section -->
+      <section class="social-feed-section hidden" id="feedSection" aria-label="Scrollable social feed">
+        <div class="feed-topbar">
+          <div class="community-tabs" id="feedScopeTabs">
+            <button type="button" class="chip selected" data-social-scope="all">For you · All</button>
+            <button type="button" class="chip" data-social-scope="following">Following</button>
+          </div>
+          <label class="search-box feed-search-box">
+            <span class="search-icon">⌕</span>
+            <input id="feedSearchInput" type="search" placeholder="Search feed..." aria-label="Search feed">
+          </label>
+        </div>
+        <div class="social-feed-stream" id="socialFeedStream"></div>
+      </section>
+
+      <!-- Notifications, News Article Alerts, Email & Push Section -->
+      <section class="reach-section hidden" id="notificationsSection" aria-label="Notifications and alerts">
+        <div class="section-toolbar">
+          <div>
+            <h2>Notifications &amp; article alerts</h2>
+            <p id="notifSummary">Stay updated on new stories, comments, likes, followers, and newsletters.</p>
+          </div>
+          <div class="toolbar-controls">
+            <button type="button" class="secondary-btn" id="enablePushBtn">Enable browser push</button>
+            <button type="button" class="secondary-btn" id="testNotifBtn">Send test alert</button>
+            <button type="button" class="primary-btn" id="markAllReadBtn">Mark all read</button>
+          </div>
+        </div>
+
+        <div class="reach-grid-two">
+          <!-- Delivery Preferences -->
+          <div class="reach-card">
+            <p class="eyebrow">DELIVERY CHANNELS &amp; TYPES</p>
+            <h3>Notification preferences</h3>
+            <form id="notifPrefsForm" class="prefs-toggle-list">
+              <label class="pref-toggle-row">
+                <span><strong>Email notifications</strong><small>Send alerts via Gmail SMTP when configured</small></span>
+                <input type="checkbox" id="prefEmailEnabled">
+              </label>
+              <label class="pref-toggle-row">
+                <span><strong>Browser push notifications</strong><small>Show desktop/mobile pop-up alerts</small></span>
+                <input type="checkbox" id="prefPushEnabled">
+              </label>
+              <label class="pref-toggle-row">
+                <span><strong>News article alerts</strong><small>Match new stories by keyword or topic</small></span>
+                <input type="checkbox" id="prefNewsAlertsEnabled">
+              </label>
+              <label class="pref-toggle-row">
+                <span><strong>Comments &amp; replies</strong></span>
+                <input type="checkbox" id="prefCommentAlertsEnabled">
+              </label>
+              <label class="pref-toggle-row">
+                <span><strong>Likes &amp; followers</strong></span>
+                <input type="checkbox" id="prefSocialAlertsEnabled">
+              </label>
+              <label class="pref-toggle-row">
+                <span><strong>Newsletter updates</strong></span>
+                <input type="checkbox" id="prefNewsletterAlertsEnabled">
+              </label>
+              <div style="padding-top:8px;">
+                <button type="submit" class="primary-btn">Save preferences</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- News Article Alerts -->
+          <div class="reach-card">
+            <p class="eyebrow">NEWS ARTICLE ALERTS</p>
+            <h3>Watch keywords &amp; topics</h3>
+            <form id="articleAlertForm" class="alert-create-form">
+              <input class="title-input" id="alertKeywordInput" type="text" maxlength="100" placeholder="Keyword (e.g. AI, Travel, Python)">
+              <select id="alertCategorySelect"></select>
+              <div class="alert-checks-row">
+                <label class="toggle-flagged-label"><input type="checkbox" id="alertEmailCheck" checked> Email</label>
+                <label class="toggle-flagged-label"><input type="checkbox" id="alertPushCheck" checked> Push</label>
+                <button type="submit" class="primary-btn" style="margin-left:auto;">＋ Add alert</button>
+              </div>
+            </form>
+            <div class="alert-rules-list" id="articleAlertsList"></div>
+          </div>
+        </div>
+
+        <div class="mod-group">
+          <div class="mod-group-head">
+            <h3>Inbox</h3>
+            <span class="mod-group-count" id="notifInboxCountLabel">0 notifications</span>
+          </div>
+          <div class="mod-list" id="notificationsList"></div>
+        </div>
+      </section>
+
+      <!-- Newsletter Studio Section (Creation, Scheduling & Delivery Analytics) -->
+      <section class="reach-section hidden" id="newslettersSection" aria-label="Newsletter studio">
+        <div class="section-toolbar">
+          <div>
+            <h2>Newsletter studio</h2>
+            <p>Create newsletters, schedule delivery, manage subscribers, and track open &amp; click analytics.</p>
+          </div>
+          <div class="toolbar-controls">
+            <button type="button" class="secondary-btn" id="dispatchDueBtn">↻ Run scheduled now</button>
+          </div>
+        </div>
+
+        <div class="mod-stats-row">
+          <div class="mod-stat-pill"><span>Total sent</span><strong id="nlStatSent">0</strong></div>
+          <div class="mod-stat-pill"><span>Delivered</span><strong id="nlStatDelivered">0</strong></div>
+          <div class="mod-stat-pill"><span>Avg open rate</span><strong id="nlStatOpenRate">0%</strong></div>
+          <div class="mod-stat-pill"><span>Avg click rate</span><strong id="nlStatClickRate">0%</strong></div>
+        </div>
+
+        <div class="reach-grid-two">
+          <!-- Newsletter Composer -->
+          <div class="reach-card">
+            <div class="nl-card-head">
+              <div>
+                <p class="eyebrow">CREATE &amp; SCHEDULE</p>
+                <h3>Compose newsletter</h3>
+              </div>
+              <select id="nlLoadBlogSelect" aria-label="Insert from story">
+                <option value="">Insert from story…</option>
+              </select>
+            </div>
+            <form id="newsletterForm" class="nl-form">
+              <label class="field-label" for="nlSubject">Subject line</label>
+              <input class="title-input" id="nlSubject" type="text" maxlength="255" placeholder="This week on Papertrail…" required>
+
+              <label class="field-label" for="nlPreheader">Preheader <span class="optional">(optional)</span></label>
+              <input class="title-input" id="nlPreheader" type="text" maxlength="300" placeholder="Short preview text shown in inbox">
+
+              <div class="field-row">
+                <div class="field-group">
+                  <label class="field-label" for="nlAudience">Audience</label>
+                  <select id="nlAudience">
+                    <option value="subscribers">Active subscribers</option>
+                    <option value="followers">My followers</option>
+                    <option value="custom">Custom email list</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="nlScheduleAt">Schedule for <span class="optional">(optional)</span></label>
+                  <input class="title-input" id="nlScheduleAt" type="datetime-local">
+                </div>
+              </div>
+
+              <div class="field-group hidden" id="nlCustomEmailsWrap">
+                <label class="field-label" for="nlCustomEmails">Recipient emails (comma-separated)</label>
+                <input class="title-input" id="nlCustomEmails" type="text" placeholder="reader1@gmail.com, reader2@gmail.com">
+              </div>
+
+              <label class="field-label" for="nlContent">Newsletter content</label>
+              <textarea class="content-input" id="nlContent" rows="6" placeholder="Write your newsletter edition here…" required></textarea>
+
+              <div class="nl-actions-row">
+                <button type="button" class="secondary-btn" id="nlSaveDraftBtn">Save draft</button>
+                <button type="button" class="secondary-btn" id="nlScheduleBtn">Schedule</button>
+                <button type="submit" class="primary-btn" id="nlSendNowBtn">Send now</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Subscribers Manager -->
+          <div class="reach-card">
+            <p class="eyebrow">AUDIENCE</p>
+            <h3>Subscribers</h3>
+            <form id="subscriberForm" class="alert-create-form">
+              <input class="title-input" id="subEmailInput" type="email" placeholder="subscriber@gmail.com" required>
+              <div class="alert-checks-row">
+                <input class="title-input" id="subNameInput" type="text" placeholder="Name (optional)" style="flex:1;">
+                <button type="submit" class="primary-btn">＋ Add</button>
+              </div>
+            </form>
+            <div class="alert-rules-list" id="subscribersList"></div>
+          </div>
+        </div>
+
+        <div class="mod-group">
+          <div class="mod-group-head">
+            <h3>Campaigns &amp; delivery analytics</h3>
+            <span class="mod-group-count" id="nlListCountLabel">0 newsletters</span>
+          </div>
+          <div class="mod-list" id="newslettersList"></div>
+        </div>
+      </section>
+
+      <!-- Moderation Queue Section -->
+      <section class="moderation-section hidden" id="moderationSection" aria-label="Moderation and spam queue">
+        <div class="section-toolbar">
+          <div>
+            <h2>Moderation &amp; spam queue</h2>
+            <p id="moderationSummary">Review flagged comments and suspicious stories.</p>
+          </div>
+          <div class="toolbar-controls">
+            <button type="button" class="secondary-btn" id="rescanSpamBtn">↻ Re-scan all for spam</button>
+          </div>
+        </div>
+
+        <div class="mod-stats-row">
+          <div class="mod-stat-pill"><span>Pending comments</span><strong id="modPendingComments">0</strong></div>
+          <div class="mod-stat-pill danger"><span>Spam comments</span><strong id="modSpamComments">0</strong></div>
+          <div class="mod-stat-pill"><span>Pending stories</span><strong id="modPendingBlogs">0</strong></div>
+          <div class="mod-stat-pill danger"><span>Spam stories</span><strong id="modSpamBlogs">0</strong></div>
+        </div>
+
+        <div class="mod-group">
+          <div class="mod-group-head">
+            <h3>Flagged comments &amp; replies</h3>
+            <span class="mod-group-count" id="modCommentsCountLabel">0 items</span>
+          </div>
+          <div class="mod-list" id="modCommentsList"></div>
+        </div>
+
+        <div class="mod-group">
+          <div class="mod-group-head">
+            <h3>Flagged &amp; spam stories</h3>
+            <span class="mod-group-count" id="modBlogsCountLabel">0 items</span>
+          </div>
+          <div class="mod-list" id="modBlogsList"></div>
         </div>
       </section>
 
@@ -185,14 +540,7 @@
         <div class="field-row">
           <div class="field-group">
             <label class="field-label" for="blogCategory">Topic</label>
-            <select id="blogCategory">
-              <option>Personal</option>
-              <option>Technology</option>
-              <option>Lifestyle</option>
-              <option>Ideas</option>
-              <option>Travel</option>
-              <option>Other</option>
-            </select>
+            <select id="blogCategory" required></select>
           </div>
           <div class="field-group">
             <label class="field-label" for="blogStatus">Status</label>
@@ -206,8 +554,46 @@
         <label class="field-label" for="blogExcerpt">Short subtitle <span class="optional">(optional)</span></label>
         <textarea id="blogExcerpt" class="excerpt-input" rows="2" maxlength="180" placeholder="A one-line hook that draws readers in..."></textarea>
 
+        <div class="cover-picker-section">
+          <div class="cover-picker-head">
+            <label class="field-label" style="margin-bottom:0;">Cover image <span class="optional">(optional)</span></label>
+            <div class="cover-picker-actions">
+              <label class="secondary-btn cover-upload-btn" for="coverUploadInput">↑ Upload from laptop</label>
+              <input type="file" id="coverUploadInput" accept="image/*" class="hidden">
+              <button type="button" class="text-action hidden" id="removeCoverBtn">Remove</button>
+            </div>
+          </div>
+          <input type="hidden" id="blogCoverImage">
+          <div class="cover-preview-wrap hidden" id="coverPreviewWrap">
+            <img id="coverPreviewImg" alt="Selected blog cover preview">
+          </div>
+          <div class="default-covers-row" id="defaultCoversRow">
+            <button type="button" class="default-cover-thumb" data-cover-url="assets/covers/editorial-desk.svg" title="Editorial Desk">
+              <img src="assets/covers/editorial-desk.svg" alt="Editorial Desk cover">
+              <span>Editorial Desk</span>
+            </button>
+            <button type="button" class="default-cover-thumb" data-cover-url="assets/covers/botanical-sage.svg" title="Botanical Sage">
+              <img src="assets/covers/botanical-sage.svg" alt="Botanical Sage cover">
+              <span>Botanical Sage</span>
+            </button>
+            <button type="button" class="default-cover-thumb" data-cover-url="assets/covers/terracotta-dawn.svg" title="Terracotta Dawn">
+              <img src="assets/covers/terracotta-dawn.svg" alt="Terracotta Dawn cover">
+              <span>Terracotta Dawn</span>
+            </button>
+          </div>
+        </div>
+
         <label class="field-label" for="blogContent">Your story</label>
         <textarea id="blogContent" class="content-input" rows="11" placeholder="Start writing here..." required></textarea>
+
+        <div class="blog-images-section">
+          <div class="cover-picker-head">
+            <label class="field-label" style="margin-bottom:0;">Post photos <span class="optional">(optional, up to 10)</span></label>
+            <label class="secondary-btn cover-upload-btn" for="blogImagesInput">＋ Add photos</label>
+            <input type="file" id="blogImagesInput" accept="image/*" multiple class="hidden">
+          </div>
+          <div class="blog-images-preview-grid hidden" id="blogImagesPreviewGrid"></div>
+        </div>
 
         <div class="editor-footer">
           <span id="wordCount" class="word-pill">0 words</span>
@@ -227,15 +613,99 @@
         <span class="eyebrow" id="readerCategory">STORY</span>
         <button class="icon-btn" id="closeReaderBtn" aria-label="Close story">✕</button>
       </div>
+      <div class="reader-cover-wrap hidden" id="readerCoverWrap">
+        <img id="readerCoverImg" alt="Story cover image">
+      </div>
       <h2 id="readerTitle"></h2>
+      <div class="reader-author-row" id="readerAuthorRow">
+        <button type="button" class="author-chip-btn" id="readerAuthorBtn">
+          <span class="comment-avatar" id="readerAuthorAvatar">?</span>
+          <span id="readerAuthorName">@author</span>
+        </button>
+        <button type="button" class="mod-action-btn" id="readerFollowBtn">Follow</button>
+      </div>
       <p class="reader-meta" id="readerMeta"></p>
       <p class="reader-excerpt" id="readerExcerpt"></p>
       <div class="reader-divider"></div>
       <div class="reader-content" id="readerContent"></div>
-      <div class="reader-actions">
-        <button class="secondary-btn" id="readerEditBtn">Edit story</button>
-        <button class="danger-btn" id="readerDeleteBtn">Delete</button>
+      <div class="reader-gallery hidden" id="readerGallery"></div>
+      <div class="reader-actions reader-engage-bar">
+        <div class="reader-engage-left">
+          <button type="button" class="engage-btn" id="readerLikeBtn">
+            <span class="engage-icon">♡</span>
+            <span id="readerLikeCount">0</span>
+          </button>
+          <button type="button" class="engage-btn" id="readerBookmarkBtn">
+            <span class="engage-icon">🔖</span>
+            <span id="readerBookmarkLabel">Save</span>
+          </button>
+          <button type="button" class="engage-btn" id="readerShareBtn">
+            <span class="engage-icon">↗</span>
+            <span>Share</span>
+          </button>
+        </div>
+        <div class="reader-owner-actions" id="readerOwnerActions">
+          <button class="secondary-btn" id="readerEditBtn">Edit story</button>
+          <button class="danger-btn" id="readerDeleteBtn">Delete</button>
+        </div>
       </div>
+
+      <!-- Content Distribution Strip -->
+      <div class="share-strip" id="readerShareStrip" aria-label="Share this story">
+        <span class="share-strip-label">SHARE TO</span>
+        <div class="share-app-row">
+          <button type="button" class="share-pill whatsapp" data-share-platform="whatsapp">
+            <svg class="share-pill-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.14 1.6 5.95L0 24l6.33-1.66a11.87 11.87 0 0 0 5.73 1.46h.01c6.55 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42zm-8.46 18.3a9.9 9.9 0 0 1-5.04-1.38l-.36-.22-3.75.98 1-3.66-.24-.38a9.87 9.87 0 0 1-1.51-5.23c0-5.46 4.44-9.9 9.9-9.9 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.89-9.9 9.89zm5.43-7.42c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.08-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.14.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.91-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.08-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.08c.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.69.62.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2-1.41.25-.7.25-1.29.18-1.41-.08-.13-.27-.2-.57-.35z"/></svg>
+            <span>WhatsApp</span>
+          </button>
+          <button type="button" class="share-pill x" data-share-platform="x">
+            <svg class="share-pill-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+            <span>X / Twitter</span>
+          </button>
+          <button type="button" class="share-pill linkedin" data-share-platform="linkedin">
+            <svg class="share-pill-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3A2 2 0 0 1 21 5v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14zM8.34 10.12H5.67V18h2.67v-7.88zM7 6.32a1.55 1.55 0 1 0 0 3.1 1.55 1.55 0 0 0 0-3.1zM18.33 13.4c0-2.4-1.28-3.52-2.99-3.52a2.57 2.57 0 0 0-2.32 1.28v-1.04h-2.67c.04.74 0 7.88 0 7.88h2.67v-4.4c0-.24.02-.48.09-.65.19-.48.62-.97 1.35-.97.95 0 1.33.73 1.33 1.8V18h2.67l-.13-4.6z"/></svg>
+            <span>LinkedIn</span>
+          </button>
+          <button type="button" class="share-pill reddit" data-share-platform="reddit">
+            <svg class="share-pill-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zm5.01 4.74a1.26 1.26 0 0 1 1.26 1.26 1.26 1.26 0 0 1-1.26 1.26 1.26 1.26 0 0 1-1.26-1.26 1.26 1.26 0 0 1 1.26-1.26zm-2.34 1.24c.12 0 .25.03.36.08l2.43 1.13c-.07.2-.11.41-.11.63 0 .85.56 1.57 1.33 1.82.06.28.09.56.09.85 0 3.04-3.13 5.51-6.98 5.51-3.85 0-6.98-2.47-6.98-5.51 0-.29.03-.57.09-.85A1.91 1.91 0 0 0 6.23 7.8c0-.22-.04-.43-.11-.63l2.43-1.13a.84.84 0 0 1 .36-.08l2.77.59 2.99-.57zm-5.17 5.52a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3zm5 0a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3zm-4.53 3.7a.55.55 0 0 0-.38.94c.74.74 1.9 1.07 3.41 1.07s2.67-.33 3.41-1.07a.55.55 0 0 0-.78-.78c-.52.52-1.41.75-2.63.75s-2.11-.23-2.63-.75a.55.55 0 0 0-.4-.16z"/></svg>
+            <span>Reddit</span>
+          </button>
+          <button type="button" class="share-pill telegram" data-share-platform="telegram">
+            <svg class="share-pill-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0h-.056zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
+            <span>Telegram</span>
+          </button>
+          <button type="button" class="share-pill copy" data-share-platform="copy">
+            <svg class="share-pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span>Copy</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="reader-divider"></div>
+
+      <!-- Comments & Threaded Replies -->
+      <section class="comments-section" id="commentsSection" aria-label="Story comments">
+        <div class="comments-header">
+          <div>
+            <p class="eyebrow">DISCUSSION</p>
+            <h3>Comments <span class="comments-count-pill" id="commentsCount">0</span></h3>
+          </div>
+          <label class="toggle-flagged-label">
+            <input type="checkbox" id="showFlaggedComments" checked>
+            <span>Show flagged / spam</span>
+          </label>
+        </div>
+
+        <form id="commentForm" class="comment-composer">
+          <textarea id="commentInput" rows="3" maxlength="2000" placeholder="Share a thoughtful comment on this story..." required></textarea>
+          <div class="comment-composer-footer">
+            <span class="spam-hint">Auto-checked for spam before publishing.</span>
+            <button type="submit" class="primary-btn" id="submitCommentBtn">Post comment</button>
+          </div>
+        </form>
+
+        <div class="comments-list" id="commentsList"></div>
+      </section>
     </article>
   </div>
 
@@ -243,7 +713,9 @@
   <div class="modal-backdrop hidden" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
     <div class="editor-modal auth-card">
       <div class="auth-brand-row">
-        <div class="brand-mark">P</div>
+        <div class="brand-mark brand-mark-logo" aria-hidden="true">
+          <img src="assets/papertrail-logo.svg" alt="Papertrail logo">
+        </div>
         <span class="brand-name">Papertrail</span>
       </div>
       <div class="modal-header auth-header">
@@ -349,12 +821,23 @@
         <button class="icon-btn" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
 
-      <div class="settings-profile-card">
-        <div class="account-avatar lg" id="settingsAvatar">?</div>
-        <div>
-          <strong id="settingsUsername">@username</strong>
-          <p id="settingsEmail" class="settings-sub">email@gmail.com</p>
-          <span class="verified-pill" id="settingsJoined">✓ Verified Gmail</span>
+      <div class="settings-profile-card settings-profile-rich">
+        <div class="settings-profile-main">
+          <div class="account-avatar lg" id="settingsAvatar">?</div>
+          <div class="settings-profile-info">
+            <strong id="settingsDisplayName">@username</strong>
+            <p id="settingsUsername" class="settings-handle hidden">@username</p>
+            <p id="settingsEmail" class="settings-sub">email@gmail.com</p>
+            <span class="verified-pill" id="settingsJoined">✓ Verified Gmail</span>
+          </div>
+          <button type="button" class="secondary-btn settings-edit-prof-btn" id="settingsGoProfileBtn">Edit profile →</button>
+        </div>
+        <p class="settings-bio hidden" id="settingsBio"></p>
+        <div class="settings-meta-row hidden" id="settingsProfileMeta"></div>
+        <div class="settings-stats-row">
+          <div class="settings-stat-chip"><strong id="settingsFollowersCount">0</strong><span>Followers</span></div>
+          <div class="settings-stat-chip"><strong id="settingsFollowingCount">0</strong><span>Following</span></div>
+          <div class="settings-stat-chip"><strong id="settingsPublishedCount">0</strong><span>Published</span></div>
         </div>
       </div>
 
@@ -362,14 +845,7 @@
         <div class="field-row">
           <div class="field-group">
             <label class="field-label" for="prefDefaultCategory">Default topic for new stories</label>
-            <select id="prefDefaultCategory">
-              <option>Personal</option>
-              <option>Technology</option>
-              <option>Lifestyle</option>
-              <option>Ideas</option>
-              <option>Travel</option>
-              <option>Other</option>
-            </select>
+            <select id="prefDefaultCategory"></select>
           </div>
           <div class="field-group">
             <label class="field-label" for="prefDefaultStatus">Default story status</label>
@@ -399,6 +875,215 @@
       </form>
     </div>
   </div>
+
+    <!-- Create Category Modal -->
+  <div class="modal-backdrop hidden" id="categoryModal" role="dialog" aria-modal="true" aria-labelledby="categoryModalTitle">
+    <div class="editor-modal category-modal">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">TOPICS &amp; CATEGORIES</p>
+          <h2 id="categoryModalTitle">Create a category</h2>
+        </div>
+        <button class="icon-btn" id="closeCategoryModalBtn" aria-label="Close category modal">✕</button>
+      </div>
+
+      <form id="categoryForm">
+        <label class="field-label" for="newCategoryInput">Category name</label>
+        <input class="title-input" id="newCategoryInput" type="text" maxlength="40" placeholder="e.g. Entertainment, AI, Poetry" required>
+        <p id="categoryError" class="form-error hidden"></p>
+        <div class="editor-footer" style="margin-top:16px;">
+          <button type="button" class="secondary-btn" id="cancelCategoryBtn">Cancel</button>
+          <button type="submit" class="primary-btn">Create category</button>
+        </div>
+      </form>
+
+      <div class="saved-cat-wrap">
+        <p class="field-label" style="margin-bottom:10px;">Available categories</p>
+        <div class="saved-cat-list" id="savedCategoriesList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Public Author Profile Modal -->
+  <div class="modal-backdrop hidden" id="profileModal" role="dialog" aria-modal="true" aria-labelledby="profileModalTitle">
+    <div class="editor-modal profile-modal">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">WRITER PROFILE</p>
+          <h2 id="profileModalTitle">Author</h2>
+        </div>
+        <button class="icon-btn" id="closeProfileModalBtn" aria-label="Close profile">✕</button>
+      </div>
+      <div id="profileModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Followers / Following Modal -->
+  <div class="modal-backdrop hidden" id="connectionsModal" role="dialog" aria-modal="true" aria-labelledby="connectionsModalTitle">
+    <div class="editor-modal connections-modal">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">COMMUNITY</p>
+          <h2 id="connectionsModalTitle">Followers</h2>
+        </div>
+        <button class="icon-btn" id="closeConnectionsModalBtn" aria-label="Close list">✕</button>
+      </div>
+      <div id="connectionsList" class="connections-list"></div>
+    </div>
+  </div>
+
+  <!-- Content Distribution / Share Modal -->
+  <div class="modal-backdrop hidden" id="shareModal" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle">
+    <div class="editor-modal share-modal">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">CONTENT DISTRIBUTION</p>
+          <h2 id="shareModalTitle">Share this story</h2>
+        </div>
+        <button class="icon-btn" id="closeShareModalBtn" aria-label="Close share modal">✕</button>
+      </div>
+      <p class="share-modal-story" id="shareModalStoryTitle"></p>
+      <p class="share-modal-sub" id="shareModalStoryExcerpt"></p>
+      <div class="share-grid" id="shareModalGrid">
+        <button type="button" class="share-tile whatsapp" data-share-platform="whatsapp">
+          <span class="share-tile-icon whatsapp" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.14 1.6 5.95L0 24l6.33-1.66a11.87 11.87 0 0 0 5.73 1.46h.01c6.55 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42zm-8.46 18.3a9.9 9.9 0 0 1-5.04-1.38l-.36-.22-3.75.98 1-3.66-.24-.38a9.87 9.87 0 0 1-1.51-5.23c0-5.46 4.44-9.9 9.9-9.9 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.89-9.9 9.89zm5.43-7.42c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.08-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.14.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.91-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.08-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.08c.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.69.62.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2-1.41.25-.7.25-1.29.18-1.41-.08-.13-.27-.2-.57-.35z"/></svg>
+          </span>
+          <div class="share-tile-text">
+            <strong>WhatsApp</strong>
+            <span>Send to chats or groups</span>
+          </div>
+        </button>
+        <button type="button" class="share-tile x" data-share-platform="x">
+          <span class="share-tile-icon x" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+          </span>
+          <div class="share-tile-text">
+            <strong>X / Twitter</strong>
+            <span>Post to your timeline</span>
+          </div>
+        </button>
+        <button type="button" class="share-tile linkedin" data-share-platform="linkedin">
+          <span class="share-tile-icon linkedin" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3A2 2 0 0 1 21 5v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14zM8.34 10.12H5.67V18h2.67v-7.88zM7 6.32a1.55 1.55 0 1 0 0 3.1 1.55 1.55 0 0 0 0-3.1zM18.33 13.4c0-2.4-1.28-3.52-2.99-3.52a2.57 2.57 0 0 0-2.32 1.28v-1.04h-2.67c.04.74 0 7.88 0 7.88h2.67v-4.4c0-.24.02-.48.09-.65.19-.48.62-.97 1.35-.97.95 0 1.33.73 1.33 1.8V18h2.67l-.13-4.6z"/></svg>
+          </span>
+          <div class="share-tile-text">
+            <strong>LinkedIn</strong>
+            <span>Share with your network</span>
+          </div>
+        </button>
+        <button type="button" class="share-tile reddit" data-share-platform="reddit">
+          <span class="share-tile-icon reddit" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zm5.01 4.74a1.26 1.26 0 0 1 1.26 1.26 1.26 1.26 0 0 1-1.26 1.26 1.26 1.26 0 0 1-1.26-1.26 1.26 1.26 0 0 1 1.26-1.26zm-2.34 1.24c.12 0 .25.03.36.08l2.43 1.13c-.07.2-.11.41-.11.63 0 .85.56 1.57 1.33 1.82.06.28.09.56.09.85 0 3.04-3.13 5.51-6.98 5.51-3.85 0-6.98-2.47-6.98-5.51 0-.29.03-.57.09-.85A1.91 1.91 0 0 0 6.23 7.8c0-.22-.04-.43-.11-.63l2.43-1.13a.84.84 0 0 1 .36-.08l2.77.59 2.99-.57zm-5.17 5.52a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3zm5 0a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3zm-4.53 3.7a.55.55 0 0 0-.38.94c.74.74 1.9 1.07 3.41 1.07s2.67-.33 3.41-1.07a.55.55 0 0 0-.78-.78c-.52.52-1.41.75-2.63.75s-2.11-.23-2.63-.75a.55.55 0 0 0-.4-.16z"/></svg>
+          </span>
+          <div class="share-tile-text">
+            <strong>Reddit</strong>
+            <span>Submit to a community</span>
+          </div>
+        </button>
+        <button type="button" class="share-tile telegram" data-share-platform="telegram">
+          <span class="share-tile-icon telegram" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0h-.056zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
+          </span>
+          <div class="share-tile-text">
+            <strong>Telegram</strong>
+            <span>Share to channels or chats</span>
+          </div>
+        </button>
+        <button type="button" class="share-tile copy" data-share-platform="copy">
+          <span class="share-tile-icon copy" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </span>
+          <div class="share-tile-text">
+            <strong>Copy text &amp; link</strong>
+            <span>Ready to paste anywhere</span>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Image Lightbox -->
+  <div class="modal-backdrop hidden lightbox-backdrop" id="imageLightbox" role="dialog" aria-modal="true" aria-label="Image viewer">
+    <button type="button" class="icon-btn lightbox-close" id="closeLightboxBtn" aria-label="Close image">✕</button>
+    <img id="lightboxImg" class="lightbox-img" alt="Full size blog photo">
+  </div>
+
+  <!-- Mobile Bottom App Navigation Bar -->
+  <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Mobile navigation">
+    <button type="button" class="mob-nav-btn active" data-mob-view="all">
+      <span class="mob-nav-icon">▤</span>
+      <span>Stories</span>
+    </button>
+    <button type="button" class="mob-nav-btn" data-mob-view="feed">
+      <span class="mob-nav-icon">◉</span>
+      <span>Feed</span>
+    </button>
+    <button type="button" class="mob-nav-btn mob-nav-create" id="mobileNewBlogBtn" aria-label="New story">
+      <span class="mob-nav-plus">＋</span>
+      <span>Write</span>
+    </button>
+    <button type="button" class="mob-nav-btn" data-mob-view="bookmarks">
+      <span class="mob-nav-icon">🔖</span>
+      <span>Saved</span>
+    </button>
+    <button type="button" class="mob-nav-btn" data-mob-view="profile">
+      <span class="mob-nav-icon">◎</span>
+      <span>Profile</span>
+    </button>
+  </nav>
+
+  <!-- Newsletter Delivery Analytics Modal -->
+  <div class="modal-backdrop hidden" id="newsletterAnalyticsModal" role="dialog" aria-modal="true" aria-labelledby="nlAnalyticsTitle">
+    <div class="editor-modal profile-modal">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">DELIVERY ANALYTICS</p>
+          <h2 id="nlAnalyticsTitle">Newsletter Analytics</h2>
+        </div>
+        <button class="icon-btn" id="closeNlAnalyticsBtn" aria-label="Close analytics">✕</button>
+      </div>
+      <div id="nlAnalyticsBody"></div>
+    </div>
+  </div>
+
+  <!-- Floating AI Writing Assistant Chatbot -->
+  <button type="button" class="ai-chat-fab" id="aiChatFab" aria-label="Open AI Writing Assistant" title="Papertrail AI Assistant">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"></path>
+      <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path>
+    </svg>
+    <span class="ai-fab-label">AI</span>
+  </button>
+
+  <section class="ai-chat-panel hidden" id="aiChatPanel" role="dialog" aria-label="Papertrail AI Writing Assistant">
+    <div class="ai-chat-header">
+      <div class="ai-chat-brand">
+        <span class="ai-chat-avatar" aria-hidden="true">✦</span>
+        <div>
+          <strong>Papertrail AI</strong>
+          <span>Ask me to create any blog</span>
+        </div>
+      </div>
+      <button type="button" class="icon-btn ai-close-btn" id="closeAiChatBtn" aria-label="Close AI Assistant">✕</button>
+    </div>
+
+    <div class="ai-chat-messages" id="aiChatMessages">
+      <div class="ai-msg bot">
+        <p>Hi! I can write and save blogs directly to your workspace. Try typing a prompt like <strong>“Create a blog about morning habits”</strong> (or add <em>“and publish it”</em>).</p>
+        <div class="ai-quick-prompts" id="aiQuickPrompts">
+          <button type="button" class="ai-prompt-chip" data-ai-prompt="Create a blog about the future of AI">Write a blog on AI</button>
+          <button type="button" class="ai-prompt-chip" data-ai-prompt="Draft a travel story about a quiet weekend trip">Draft a travel story</button>
+          <button type="button" class="ai-prompt-chip" data-ai-prompt="Give me blog ideas">Give me ideas</button>
+        </div>
+      </div>
+    </div>
+
+    <form class="ai-chat-form" id="aiChatForm">
+      <input type="text" id="aiChatInput" placeholder="e.g. Create a blog about mental peace…" autocomplete="off" required>
+      <button type="submit" class="ai-send-btn" id="aiSendBtn" aria-label="Send message">↑</button>
+    </form>
+  </section>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="main.js"></script>

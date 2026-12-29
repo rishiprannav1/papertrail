@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fdf3ea"/>
+      <stop offset="52%" stop-color="#f6dcc9"/>
+      <stop offset="100%" stop-color="#e9b99b"/>
+    </linearGradient>
+    <linearGradient id="sun3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c86842"/>
+      <stop offset="100%" stop-color="#9e4526"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="500" fill="url(#bg3)"/>
+  <circle cx="600" cy="300" r="145" fill="url(#sun3)" opacity="0.88"/>
+  <circle cx="600" cy="300" r="210" fill="#c86842" opacity="0.12"/>
+  <path d="M0 330 Q280 280 600 325 T1200 300 L1200 500 L0 500 Z" fill="#8b4227" opacity="0.22"/>
+  <path d="M0 385 Q340 335 680 390 T1200 360 L1200 500 L0 500 Z" fill="#5e2d1d" opacity="0.28"/>
+  <path d="M0 435 Q420 400 840 440 T1200 420 L1200 500 L0 500 Z" fill="#161614" opacity="0.22"/>
+  <rect x="88" y="88" width="180" height="2" fill="#8b4227" opacity="0.3"/>
+  <rect x="932" y="88" width="180" height="2" fill="#8b4227" opacity="0.3"/>
+</svg>

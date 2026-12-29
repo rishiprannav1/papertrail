@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Papertrail logo">
+  <rect width="64" height="64" rx="16" fill="#1b4d3e"/>
+  <!-- Soft folded paper sheet -->
+  <path d="M18 16h21l9 9v23a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4V20a4 4 0 0 1 4-4z" fill="#faf9f6"/>
+  <path d="M39 16v7a2 2 0 0 0 2 2h7" fill="#d9e5df"/>
+  <!-- Fountain pen trail lines -->
+  <path d="M22 30h16" stroke="#1b4d3e" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M22 37c4-3 8 3 12 0s6-1 8 1" fill="none" stroke="#1b4d3e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Warm terracotta ink dot / nib tip -->
+  <circle cx="24" cy="44" r="3" fill="#b85c38"/>
+  <path d="M31 44h11" stroke="#b85c38" stroke-width="2.4" stroke-linecap="round" opacity="0.65"/>
+</svg>

@@ -1,14 +1,49 @@
+from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from database import engine, Base
 import models
-from routers import blogs, auth
+from routers import blogs, auth, comments, moderation, community, chatbot, notifications, newsletters
 
-# Create SQLite tables automatically (users + blogs)
+# Create SQLite tables automatically
 Base.metadata.create_all(bind=engine)
 
+
+def ensure_columns(table_name: str, migrations: list) -> None:
+    """Safely add new columns to existing SQLite tables without losing data."""
+    with engine.connect() as conn:
+        result = conn.execute(text(f"PRAGMA table_info({table_name})"))
+        existing_cols = {row[1] for row in result.fetchall()}
+        for col_name, col_def in migrations:
+            if col_name not in existing_cols:
+                conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
+        conn.commit()
+
+
+ensure_columns("blogs", [
+    ("cover_image", "TEXT DEFAULT ''"),
+    ("images", "TEXT DEFAULT '[]'"),
+    ("is_spam", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("spam_score", "INTEGER NOT NULL DEFAULT 0"),
+    ("spam_reason", "VARCHAR(255) DEFAULT ''"),
+    ("moderation_status", "VARCHAR(20) NOT NULL DEFAULT 'approved'"),
+])
+
+ensure_columns("users", [
+    ("display_name", "VARCHAR(120) DEFAULT ''"),
+    ("bio", "VARCHAR(400) DEFAULT ''"),
+    ("location", "VARCHAR(100) DEFAULT ''"),
+    ("website", "VARCHAR(255) DEFAULT ''"),
+])
+
 app = FastAPI(title="Papertrail Backend API")
+
+UPLOAD_DIR = Path(__file__).resolve().parent / "uploads"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
 app.add_middleware(
     CORSMiddleware,
@@ -21,6 +56,12 @@ app.add_middleware(
 # Register routers
 app.include_router(auth.router)
 app.include_router(blogs.router)
+app.include_router(comments.router)
+app.include_router(moderation.router)
+app.include_router(community.router)
+app.include_router(chatbot.router)
+app.include_router(notifications.router)
+app.include_router(newsletters.router)
 
 
 @app.get("/")
@@ -32,6 +73,6 @@ def home():
 def about():
     return {
         "project": "Papertrail",
-        "description": "A blogging platform",
-        "backend": "FastAPI"
+        "description": "A blogging platform with comments, replies, moderation, spam filtering & community reader",
+        "backend": "FastAPI",
     }

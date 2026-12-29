@@ -1,46 +1,172 @@
+import json
+import uuid
+from pathlib import Path
 from datetime import datetime
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status as http_status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status as http_status
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import or_, func
 
 from database import get_db
-from models import Blog, User
-from schemas import BlogCreate, BlogUpdate, BlogResponse
+from models import Blog, BlogLike, Bookmark, Comment, User
+from schemas import BlogCreate, BlogUpdate, BlogResponse, BlogModerateRequest
 from auth import get_current_user
+from spam_filter import check_blog_spam, format_spam_reason
+from routers.community import enrich_blogs
+from routers.notifications import dispatch_article_alerts
 
 router = APIRouter(prefix="/blogs", tags=["Blogs"])
 
+VALID_MOD_STATUSES = {"approved", "pending", "spam", "hidden"}
 
-# 1. Create a blog (assigned to the logged-in user)
+
+def _serialize_blog(blog: Blog, comment_count: int = 0) -> BlogResponse:
+    return BlogResponse(
+        id=blog.id,
+        title=blog.title,
+        content=blog.content,
+        excerpt=blog.excerpt or "",
+        category=blog.category or "General",
+        status=blog.status or "draft",
+        is_spam=bool(blog.is_spam),
+        spam_score=int(blog.spam_score or 0),
+        spam_reason=blog.spam_reason or "",
+        moderation_status=blog.moderation_status or "approved",
+        comment_count=comment_count,
+        created_at=blog.created_at,
+        updated_at=blog.updated_at,
+        owner_id=blog.owner_id,
+    )
+
+
+def _get_comment_counts(db: Session, blog_ids: List[int]) -> dict:
+    if not blog_ids:
+        return {}
+    rows = (
+        db.query(Comment.blog_id, func.count(Comment.id))
+        .filter(Comment.blog_id.in_(blog_ids), Comment.status != "hidden")
+        .group_by(Comment.blog_id)
+        .all()
+    )
+    return {blog_id: count for blog_id, count in rows}
+
+
+ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
+
+
+# 0. Upload a cover image from the user's computer
+@router.post("/upload-cover")
+async def upload_cover_image(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in ALLOWED_IMAGE_EXTS:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported image format. Please upload JPG, PNG, WebP, GIF, or SVG.",
+        )
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="Image is too large (max 5 MB).")
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"cover_{current_user.id}_{uuid.uuid4().hex}{ext}"
+    (UPLOAD_DIR / filename).write_bytes(data)
+
+    base_url = str(request.base_url).rstrip("/")
+    return {"url": f"{base_url}/uploads/{filename}", "filename": filename}
+
+
+# 0b. Upload multiple images for a blog post
+@router.post("/upload-images")
+async def upload_blog_images(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    if not files:
+        raise HTTPException(status_code=400, detail="No images provided.")
+    if len(files) > 10:
+        raise HTTPException(status_code=400, detail="You can upload up to 10 images at a time.")
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    base_url = str(request.base_url).rstrip("/")
+    urls: List[str] = []
+
+    for file in files:
+        ext = Path(file.filename or "").suffix.lower()
+        if ext not in ALLOWED_IMAGE_EXTS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported format for {file.filename}. Use JPG, PNG, WebP, GIF, or SVG.",
+            )
+        data = await file.read()
+        if not data:
+            continue
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{file.filename} exceeds the 5 MB limit.",
+            )
+        filename = f"img_{current_user.id}_{uuid.uuid4().hex}{ext}"
+        (UPLOAD_DIR / filename).write_bytes(data)
+        urls.append(f"{base_url}/uploads/{filename}")
+
+    return {"urls": urls}
+
+
+# 1. Create a blog (assigned to the logged-in user, with automatic spam scoring)
 @router.post("/", response_model=BlogResponse, status_code=http_status.HTTP_201_CREATED)
 def create_blog(
     blog: BlogCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
+    spam_result = check_blog_spam(
+        db,
+        title=blog.title,
+        content=blog.content,
+        owner_id=current_user.id,
+    )
     new_blog = Blog(
         title=blog.title,
         content=blog.content,
         excerpt=blog.excerpt or "",
         category=blog.category or "General",
         status=blog.status or "draft",
-        owner_id=current_user.id
+        cover_image=(blog.cover_image or "").strip(),
+        images=json.dumps([u.strip() for u in (blog.images or []) if u and u.strip()]),
+        is_spam=spam_result["is_spam"],
+        spam_score=spam_result["spam_score"],
+        spam_reason=format_spam_reason(spam_result["reasons"]),
+        moderation_status=spam_result["status"],
+        owner_id=current_user.id,
     )
     db.add(new_blog)
     db.commit()
     db.refresh(new_blog)
-    return new_blog
+    if new_blog.status == "published":
+        dispatch_article_alerts(db, new_blog)
+    return enrich_blogs(db, [new_blog], current_user)[0]
 
 
-# 2. Get all blogs belonging to the logged-in user
+# 2. Get all blogs belonging to the logged-in user (with optional spam/moderation filters)
 @router.get("/", response_model=List[BlogResponse])
 def get_blogs(
     status: Optional[str] = None,
     category: Optional[str] = None,
     search: Optional[str] = None,
+    moderation_status: Optional[str] = None,
+    exclude_spam: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     query = db.query(Blog).filter(Blog.owner_id == current_user.id)
 
@@ -48,17 +174,22 @@ def get_blogs(
         query = query.filter(Blog.status == status)
     if category:
         query = query.filter(Blog.category == category)
+    if moderation_status:
+        query = query.filter(Blog.moderation_status == moderation_status)
+    if exclude_spam:
+        query = query.filter(Blog.is_spam.is_(False), Blog.moderation_status != "spam")
     if search:
         search_pattern = f"%{search}%"
         query = query.filter(
             or_(
                 Blog.title.ilike(search_pattern),
                 Blog.content.ilike(search_pattern),
-                Blog.excerpt.ilike(search_pattern)
+                Blog.excerpt.ilike(search_pattern),
             )
         )
 
-    return query.order_by(Blog.created_at.desc()).all()
+    blogs = query.order_by(Blog.created_at.desc()).all()
+    return enrich_blogs(db, blogs, current_user)
 
 
 # 3. Get a single blog by ID (only if owned by the logged-in user)
@@ -66,40 +197,55 @@ def get_blogs(
 def get_blog(
     blog_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     blog = db.query(Blog).filter(
         Blog.id == blog_id,
-        Blog.owner_id == current_user.id
+        Blog.owner_id == current_user.id,
     ).first()
     if not blog:
         raise HTTPException(status_code=404, detail="Blog not found")
-    return blog
+    return enrich_blogs(db, [blog], current_user)[0]
 
 
-# 4. Update a blog (only if owned by the logged-in user)
+# 4. Update a blog (re-runs spam check)
 @router.put("/{blog_id}", response_model=BlogResponse)
 def update_blog(
     blog_id: int,
     updated_data: BlogUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     blog = db.query(Blog).filter(
         Blog.id == blog_id,
-        Blog.owner_id == current_user.id
+        Blog.owner_id == current_user.id,
     ).first()
     if not blog:
         raise HTTPException(status_code=404, detail="Blog not found")
 
     update_fields = updated_data.model_dump(exclude_unset=True)
+    if "images" in update_fields and update_fields["images"] is not None:
+        update_fields["images"] = json.dumps([u.strip() for u in update_fields["images"] if u and u.strip()])
     for key, value in update_fields.items():
         setattr(blog, key, value)
+
+    if "title" in update_fields or "content" in update_fields:
+        spam_result = check_blog_spam(
+            db,
+            title=blog.title,
+            content=blog.content,
+            owner_id=current_user.id,
+            exclude_blog_id=blog.id,
+        )
+        blog.is_spam = spam_result["is_spam"]
+        blog.spam_score = spam_result["spam_score"]
+        blog.spam_reason = format_spam_reason(spam_result["reasons"])
+        blog.moderation_status = spam_result["status"]
 
     blog.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(blog)
-    return blog
+    return enrich_blogs(db, [blog], current_user)[0]
 
 
 # 5. Publish a draft
@@ -107,11 +253,11 @@ def update_blog(
 def publish_blog(
     blog_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     blog = db.query(Blog).filter(
         Blog.id == blog_id,
-        Blog.owner_id == current_user.id
+        Blog.owner_id == current_user.id,
     ).first()
     if not blog:
         raise HTTPException(status_code=404, detail="Blog not found")
@@ -120,19 +266,57 @@ def publish_blog(
     blog.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(blog)
-    return blog
+    dispatch_article_alerts(db, blog)
+    return enrich_blogs(db, [blog], current_user)[0]
 
 
-# 6. Delete a blog
+# 6. Moderate a blog (approve / pending / spam / hidden)
+@router.patch("/{blog_id}/moderate", response_model=BlogResponse)
+def moderate_blog(
+    blog_id: int,
+    payload: BlogModerateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    new_status = payload.moderation_status.strip().lower()
+    if new_status not in VALID_MOD_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid moderation status. Must be one of: {', '.join(sorted(VALID_MOD_STATUSES))}",
+        )
+
+    blog = db.query(Blog).filter(
+        Blog.id == blog_id,
+        Blog.owner_id == current_user.id,
+    ).first()
+    if not blog:
+        raise HTTPException(status_code=404, detail="Blog not found")
+
+    blog.moderation_status = new_status
+    blog.is_spam = new_status == "spam"
+    if new_status == "approved":
+        blog.spam_reason = ""
+        blog.spam_score = 0
+    elif new_status == "spam" and not blog.spam_reason:
+        blog.spam_reason = "Manually marked as spam"
+        blog.spam_score = max(blog.spam_score or 0, 75)
+
+    blog.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(blog)
+    return enrich_blogs(db, [blog], current_user)[0]
+
+
+# 7. Delete a blog
 @router.delete("/{blog_id}")
 def delete_blog(
     blog_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     blog = db.query(Blog).filter(
         Blog.id == blog_id,
-        Blog.owner_id == current_user.id
+        Blog.owner_id == current_user.id,
     ).first()
     if not blog:
         raise HTTPException(status_code=404, detail="Blog not found")
