@@ -469,3 +469,64 @@ def delete_subscriber(
     db.delete(sub)
     db.commit()
     return {"message": "Subscriber removed."}
+
+
+# 11. Reader self-subscribe / unsubscribe toggle for a writer's newsletter
+@router.post("/subscribe/{author_id}")
+def toggle_newsletter_subscription(
+    author_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if author_id == current_user.id:
+        raise HTTPException(status_code=400, detail="You cannot subscribe to your own newsletter.")
+
+    author = db.query(User).filter(User.id == author_id).first()
+    if not author:
+        raise HTTPException(status_code=404, detail="Author not found")
+
+    email = (current_user.email or "").strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Your account does not have a valid email address.")
+
+    existing = (
+        db.query(NewsletterSubscriber)
+        .filter(NewsletterSubscriber.owner_id == author_id, NewsletterSubscriber.email == email)
+        .first()
+    )
+
+    if existing and existing.status == "active":
+        existing.status = "unsubscribed"
+        subscribed = False
+    elif existing:
+        existing.status = "active"
+        existing.name = (current_user.display_name or current_user.username or "").strip()
+        subscribed = True
+    else:
+        db.add(
+            NewsletterSubscriber(
+                owner_id=author_id,
+                email=email,
+                name=(current_user.display_name or current_user.username or "").strip(),
+                status="active",
+            )
+        )
+        subscribed = True
+
+    db.commit()
+
+    if subscribed:
+        create_notification(
+            db,
+            user_id=author_id,
+            notif_type="newsletter",
+            title=f"@{current_user.username} subscribed to your newsletter",
+            message=f"{email} joined your active subscriber list.",
+        )
+
+    subscriber_count = (
+        db.query(NewsletterSubscriber)
+        .filter(NewsletterSubscriber.owner_id == author_id, NewsletterSubscriber.status == "active")
+        .count()
+    )
+    return {"subscribed": subscribed, "subscriber_count": subscriber_count}

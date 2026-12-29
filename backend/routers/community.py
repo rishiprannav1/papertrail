@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, func
 
 from database import get_db
-from models import Blog, BlogLike, Bookmark, Comment, Follow, User
+from models import Blog, BlogLike, Bookmark, Comment, Follow, NewsletterSubscriber, User
 from schemas import (
     BlogResponse,
     ProfileDetailResponse,
@@ -71,6 +71,22 @@ def enrich_blogs(db: Session, blogs: List[Blog], current_user: User) -> List[Blo
         .all()
     }
 
+    my_email = (current_user.email or "").strip().lower()
+    subscribed_owner_ids = (
+        {
+            r[0]
+            for r in db.query(NewsletterSubscriber.owner_id)
+            .filter(
+                NewsletterSubscriber.email == my_email,
+                NewsletterSubscriber.status == "active",
+                NewsletterSubscriber.owner_id.in_(owner_ids),
+            )
+            .all()
+        }
+        if my_email
+        else set()
+    )
+
     owners = {u.id: u for u in db.query(User).filter(User.id.in_(owner_ids)).all()}
 
     results = []
@@ -97,6 +113,7 @@ def enrich_blogs(db: Session, blogs: List[Blog], current_user: User) -> List[Blo
                 author_username=owner.username if owner else "",
                 author_display_name=(owner.display_name or owner.username) if owner else "",
                 is_following_author=b.owner_id in following_ids,
+                is_subscribed_to_author=b.owner_id in subscribed_owner_ids,
                 created_at=b.created_at,
                 updated_at=b.updated_at,
                 owner_id=b.owner_id,
@@ -108,6 +125,12 @@ def enrich_blogs(db: Session, blogs: List[Blog], current_user: User) -> List[Blo
 def _build_public_profile(db: Session, user: User, current_user: User) -> PublicProfileResponse:
     followers_count = db.query(func.count(Follow.id)).filter(Follow.following_id == user.id).scalar() or 0
     following_count = db.query(func.count(Follow.id)).filter(Follow.follower_id == user.id).scalar() or 0
+    subscribers_count = (
+        db.query(func.count(NewsletterSubscriber.id))
+        .filter(NewsletterSubscriber.owner_id == user.id, NewsletterSubscriber.status == "active")
+        .scalar()
+        or 0
+    )
     published_count = (
         db.query(func.count(Blog.id))
         .filter(
@@ -120,6 +143,7 @@ def _build_public_profile(db: Session, user: User, current_user: User) -> Public
         or 0
     )
     is_following = False
+    is_subscribed = False
     if user.id != current_user.id:
         is_following = (
             db.query(Follow)
@@ -127,6 +151,18 @@ def _build_public_profile(db: Session, user: User, current_user: User) -> Public
             .first()
             is not None
         )
+        my_email = (current_user.email or "").strip().lower()
+        if my_email:
+            is_subscribed = (
+                db.query(NewsletterSubscriber)
+                .filter(
+                    NewsletterSubscriber.owner_id == user.id,
+                    NewsletterSubscriber.email == my_email,
+                    NewsletterSubscriber.status == "active",
+                )
+                .first()
+                is not None
+            )
     return PublicProfileResponse(
         id=user.id,
         username=user.username,
@@ -137,8 +173,10 @@ def _build_public_profile(db: Session, user: User, current_user: User) -> Public
         created_at=user.created_at,
         followers_count=followers_count,
         following_count=following_count,
+        subscribers_count=subscribers_count,
         published_count=published_count,
         is_following=is_following,
+        is_subscribed=is_subscribed,
         is_self=(user.id == current_user.id),
     )
 

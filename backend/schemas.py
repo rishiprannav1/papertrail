@@ -50,8 +50,10 @@ class PublicProfileResponse(BaseModel):
     created_at: datetime
     followers_count: int = 0
     following_count: int = 0
+    subscribers_count: int = 0
     published_count: int = 0
     is_following: bool = False
+    is_subscribed: bool = False
     is_self: bool = False
 
     model_config = ConfigDict(from_attributes=True)
@@ -103,6 +105,7 @@ class BlogResponse(BaseModel):
     author_username: str = ""
     author_display_name: str = ""
     is_following_author: bool = False
+    is_subscribed_to_author: bool = False
     created_at: datetime
     updated_at: datetime
     owner_id: int

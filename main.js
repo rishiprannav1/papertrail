@@ -211,6 +211,7 @@ function normalizeBlog(blog) {
     author_username: blog.author_username || (currentUser?.username || ''),
     author_display_name: blog.author_display_name || blog.author_username || '',
     is_following_author: Boolean(blog.is_following_author),
+    is_subscribed_to_author: Boolean(blog.is_subscribed_to_author),
     createdAt: blog.created_at.endsWith('Z') ? blog.created_at : `${blog.created_at}Z`,
     updatedAt: blog.updated_at.endsWith('Z') ? blog.updated_at : `${blog.updated_at}Z`,
   };
@@ -654,10 +655,14 @@ function renderProfileSection() {
             <span>@${escapeHTML(w.username)}</span>
           </div>
         </div>
-        ${w.is_self ? `<span class="verified-pill">You</span>` : `<button type="button" class="mod-action-btn ${w.is_following ? 'approve' : ''}" data-follow-user="${w.id}">${w.is_following ? 'Following' : 'Follow'}</button>`}
+        ${w.is_self ? `<span class="verified-pill">You</span>` : `
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+            <button type="button" class="mod-action-btn ${w.is_following ? 'approve' : ''}" data-follow-user="${w.id}">${w.is_following ? 'Following' : 'Follow'}</button>
+            <button type="button" class="mod-action-btn ${w.is_subscribed ? 'approve' : ''}" data-subscribe-user="${w.id}">${w.is_subscribed ? 'Subscribed' : 'Subscribe'}</button>
+          </div>`}
       </div>
       <p class="writer-card-bio">${escapeHTML(w.bio || 'Writer on Papertrail.')}</p>
-      <span class="writer-card-stats">${w.followers_count} followers · ${w.published_count} published</span>
+      <span class="writer-card-stats">${w.followers_count} followers · ${w.subscribers_count || 0} subscribers · ${w.published_count} published</span>
     </div>
   `).join('');
 
@@ -724,6 +729,42 @@ async function toggleFollowUser(userId) {
   }
 }
 
+async function toggleSubscribeNewsletter(authorId) {
+  try {
+    const res = await fetch(`${API_ROOT}/newsletters/subscribe/${authorId}`, {
+      method: 'POST',
+      headers: authHeaders(),
+    });
+    if (res.status === 401) {
+      handleUnauthorized();
+      return;
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Could not update subscription');
+    }
+    const data = await res.json();
+    showToast(data.subscribed ? 'Subscribed to newsletter!' : 'Unsubscribed from newsletter.');
+    if (activeReaderBlog && Number(activeReaderBlog.owner_id) === Number(authorId)) {
+      activeReaderBlog.is_subscribed_to_author = data.subscribed;
+      updateReaderEngagement();
+    }
+    [blogs, communityBlogs, bookmarkedBlogs, likedBlogs].forEach(arr => {
+      arr.forEach(b => {
+        if (Number(b.owner_id) === Number(authorId)) {
+          b.is_subscribed_to_author = data.subscribed;
+        }
+      });
+    });
+    if (currentView === 'profile') await loadMyProfileAndWriters();
+    if (currentView === 'community' || currentView === 'feed') renderSocialFeed();
+    return data;
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || 'Could not update subscription.');
+  }
+}
+
 async function openAuthorProfileModal(username) {
   if (!username) return;
   try {
@@ -758,7 +799,11 @@ async function openAuthorProfileModal(username) {
             <span>Joined ${formatDate(p.created_at)}</span>
           </div>
         </div>
-        ${p.is_self ? '' : `<button type="button" class="mod-action-btn ${p.is_following ? 'approve' : ''}" id="modalFollowBtn" data-follow-user="${p.id}">${p.is_following ? 'Following' : 'Follow'}</button>`}
+        ${p.is_self ? '' : `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="mod-action-btn ${p.is_following ? 'approve' : ''}" id="modalFollowBtn" data-follow-user="${p.id}">${p.is_following ? 'Following' : 'Follow'}</button>
+            <button type="button" class="mod-action-btn ${p.is_subscribed ? 'approve' : ''}" data-subscribe-user="${p.id}">${p.is_subscribed ? 'Subscribed' : 'Subscribe'}</button>
+          </div>`}
       </div>
       <div class="profile-stats-bar" style="margin-bottom:16px;">
         <button type="button" class="profile-stat-btn" data-open-connections="followers" data-user-id="${p.id}" data-username="${escapeHTML(p.username)}">
@@ -767,6 +812,7 @@ async function openAuthorProfileModal(username) {
         <button type="button" class="profile-stat-btn" data-open-connections="following" data-user-id="${p.id}" data-username="${escapeHTML(p.username)}">
           <strong>${p.following_count}</strong><span>Following</span>
         </button>
+        <div class="profile-stat-btn static"><strong>${p.subscribers_count || 0}</strong><span>Subscribers</span></div>
         <div class="profile-stat-btn static"><strong>${p.published_count}</strong><span>Published</span></div>
       </div>
       <div class="stories-grid" style="grid-template-columns:1fr;">
@@ -1573,7 +1619,11 @@ function renderSocialFeed() {
               <span class="feed-author-sub">@${escapeHTML(username)} · ${formatDate(blog.updatedAt)} · ${estimateReadTime(blog.content)}</span>
             </div>
           </div>
-          ${isOwner ? '' : `<button type="button" class="mod-action-btn ${blog.is_following_author ? 'approve' : ''}" data-feed-follow="${blog.owner_id}">${blog.is_following_author ? 'Following' : 'Follow'}</button>`}
+          ${isOwner ? '' : `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+              <button type="button" class="mod-action-btn ${blog.is_following_author ? 'approve' : ''}" data-feed-follow="${blog.owner_id}">${blog.is_following_author ? 'Following' : 'Follow'}</button>
+              <button type="button" class="mod-action-btn ${blog.is_subscribed_to_author ? 'approve' : ''}" data-feed-subscribe="${blog.owner_id}">${blog.is_subscribed_to_author ? 'Subscribed' : 'Subscribe'}</button>
+            </div>`}
         </div>
 
         <div class="feed-post-tags">
@@ -2511,6 +2561,12 @@ function updateReaderEngagement() {
     followBtn.classList.toggle('approve', Boolean(activeReaderBlog.is_following_author));
     followBtn.textContent = activeReaderBlog.is_following_author ? 'Following' : 'Follow';
   }
+  const subBtn = $('readerSubscribeBtn');
+  if (subBtn) {
+    subBtn.classList.toggle('hidden', Boolean(isOwner));
+    subBtn.classList.toggle('approve', Boolean(activeReaderBlog.is_subscribed_to_author));
+    subBtn.textContent = activeReaderBlog.is_subscribed_to_author ? 'Subscribed ✓' : 'Subscribe';
+  }
   $('readerOwnerActions')?.classList.toggle('hidden', !isOwner);
 }
 
@@ -2869,6 +2925,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (event.target === $('shareModal')) closeShareModal();
   });
   $('readerFollowBtn')?.addEventListener('click', () => activeReaderBlog && toggleFollowUser(activeReaderBlog.owner_id));
+  $('readerSubscribeBtn')?.addEventListener('click', () => activeReaderBlog && toggleSubscribeNewsletter(activeReaderBlog.owner_id));
   $('readerAuthorBtn')?.addEventListener('click', () => activeReaderBlog && openAuthorProfileModal(activeReaderBlog.author_username));
 
   function handleStoryGridClick(event) {
@@ -2923,6 +2980,13 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       return;
     }
+    const subBtn = event.target.closest('[data-subscribe-user]');
+    if (subBtn) {
+      toggleSubscribeNewsletter(Number(subBtn.dataset.subscribeUser)).then(() => {
+        if (activeReaderBlog?.author_username) openAuthorProfileModal(activeReaderBlog.author_username);
+      });
+      return;
+    }
     handleStoryGridClick(event);
   });
 
@@ -2948,6 +3012,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const followBtn = event.target.closest('[data-follow-user]');
     if (followBtn) {
       toggleFollowUser(Number(followBtn.dataset.followUser));
+      return;
+    }
+    const subBtn = event.target.closest('[data-subscribe-user]');
+    if (subBtn) {
+      toggleSubscribeNewsletter(Number(subBtn.dataset.subscribeUser));
       return;
     }
     const profBtn = event.target.closest('[data-open-profile]');
@@ -3111,6 +3180,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const followBtn = event.target.closest('[data-feed-follow]');
     if (followBtn) {
       toggleFollowUser(Number(followBtn.dataset.feedFollow)).then(() => loadCommunityFeed());
+      return;
+    }
+    const subBtn = event.target.closest('[data-feed-subscribe]');
+    if (subBtn) {
+      toggleSubscribeNewsletter(Number(subBtn.dataset.feedSubscribe));
       return;
     }
     const likeBtn = event.target.closest('[data-feed-like]');
