@@ -53,6 +53,7 @@ class PublicProfileResponse(BaseModel):
     subscribers_count: int = 0
     published_count: int = 0
     is_following: bool = False
+    is_mutual: bool = False
     is_subscribed: bool = False
     is_self: bool = False
 
@@ -317,3 +318,27 @@ class NewsletterResponse(BaseModel):
 class NewsletterDetailAnalyticsResponse(BaseModel):
     newsletter: NewsletterResponse
     deliveries: List[NewsletterDeliveryResponse] = []
+
+
+# --- Direct Messaging Schemas (Mutual Followers Only) ---
+class DirectMessageCreate(BaseModel):
+    content: str
+
+
+class DirectMessageResponse(BaseModel):
+    id: int
+    sender_id: int
+    receiver_id: int
+    sender_username: str = ""
+    content: str
+    is_read: bool = False
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConversationSummaryResponse(BaseModel):
+    user: PublicProfileResponse
+    last_message: str = ""
+    last_message_at: Optional[datetime] = None
+    unread_count: int = 0

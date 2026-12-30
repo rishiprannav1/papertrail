@@ -56,7 +56,8 @@ def create_notification(
     if not type_enabled_map.get(notif_type, True) and not force_push and not force_email:
         return None
 
-    use_email = bool(prefs.email_enabled or force_email)
+    # Likes are strictly in-app / push only — never send Gmail for likes
+    use_email = bool((prefs.email_enabled or force_email) and notif_type != "like")
     use_push = bool(prefs.push_enabled or force_push)
 
     notif = Notification(

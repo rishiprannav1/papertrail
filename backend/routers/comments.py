@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from typing import Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status as http_status
@@ -150,6 +151,20 @@ def create_comment(
             message=content[:200],
             blog_id=blog.id,
         )
+
+    # Notify any @mentioned users in the comment
+    mentioned_names = {m.lower() for m in re.findall(r"@([a-zA-Z0-9_.-]+)", content)}
+    if mentioned_names:
+        for u in db.query(User).all():
+            if u.username.lower() in mentioned_names and u.id not in (current_user.id, blog.owner_id):
+                create_notification(
+                    db,
+                    user_id=u.id,
+                    notif_type="comment",
+                    title=f"@{current_user.username} mentioned you in “{blog.title}”",
+                    message=content[:200],
+                    blog_id=blog.id,
+                )
     comment.author = current_user
     comment.blog = blog
     return _serialize_comment(comment, replies=[])

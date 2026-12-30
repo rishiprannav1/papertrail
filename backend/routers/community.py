@@ -147,6 +147,7 @@ def _build_public_profile(db: Session, user: User, current_user: User) -> Public
         or 0
     )
     is_following = False
+    is_mutual = False
     is_subscribed = False
     if user.id != current_user.id:
         is_following = (
@@ -155,6 +156,13 @@ def _build_public_profile(db: Session, user: User, current_user: User) -> Public
             .first()
             is not None
         )
+        follows_me = (
+            db.query(Follow)
+            .filter(Follow.follower_id == user.id, Follow.following_id == current_user.id)
+            .first()
+            is not None
+        )
+        is_mutual = is_following and follows_me
         my_email = (current_user.email or "").strip().lower()
         if my_email:
             is_subscribed = (
@@ -180,6 +188,7 @@ def _build_public_profile(db: Session, user: User, current_user: User) -> Public
         subscribers_count=subscribers_count,
         published_count=published_count,
         is_following=is_following,
+        is_mutual=is_mutual,
         is_subscribed=is_subscribed,
         is_self=(user.id == current_user.id),
     )

@@ -68,6 +68,14 @@
         <button class="nav-item" data-view="profile">
           <span class="nav-text">My profile</span>
         </button>
+        <button class="nav-item" data-view="members">
+          <span class="nav-text">Members</span>
+          <span class="nav-badge" id="membersCount">0</span>
+        </button>
+        <button class="nav-item" data-view="messages">
+          <span class="nav-text">Messages</span>
+          <span class="nav-badge badge-warn" id="dmUnreadCount">0</span>
+        </button>
         <p class="nav-label" style="margin-top:14px;">REACH</p>
         <button class="nav-item" data-view="notifications">
           <span class="nav-text">Notifications</span>
@@ -307,6 +315,18 @@
           </label>
         </div>
         <div class="social-feed-stream" id="socialFeedStream"></div>
+
+        <!-- Instagram / Facebook-style Similar Stories Strip (shown after liking a post) -->
+        <section class="similar-feed-section hidden" id="similarFeedSection" aria-label="Similar stories you might like">
+          <div class="similar-feed-head">
+            <div>
+              <p class="eyebrow">BECAUSE YOU LIKED</p>
+              <h3 id="similarFeedHeading">Similar stories</h3>
+            </div>
+            <button type="button" class="text-action" id="dismissSimilarBtn">Hide</button>
+          </div>
+          <div class="social-feed-stream" id="similarFeedStream"></div>
+        </section>
       </section>
 
       <!-- Notifications, News Article Alerts, Email & Push Section -->
@@ -476,6 +496,64 @@
           </div>
           <div class="mod-list" id="newslettersList"></div>
         </div>
+      </section>
+
+      <!-- Instagram-style Members Directory -->
+      <section class="reach-section hidden" id="membersSection" aria-label="Papertrail members">
+        <div class="section-toolbar">
+          <div>
+            <h2>Members <span class="comments-count-pill" id="membersTotalPill">0</span></h2>
+            <p>Browse all writers on Papertrail. Follow each other to unlock direct messaging.</p>
+          </div>
+          <div class="toolbar-controls">
+            <label class="search-box">
+              <span class="search-icon">⌕</span>
+              <input id="membersSearchInput" type="search" placeholder="Search members..." aria-label="Search members">
+            </label>
+          </div>
+        </div>
+        <div class="writers-grid" id="membersDirectoryGrid"></div>
+      </section>
+
+      <!-- Direct Messages Section (Mutual Followers Only) -->
+      <section class="messages-section hidden" id="messagesSection" aria-label="Direct messages">
+        <div class="dm-shell">
+          <aside class="dm-sidebar">
+            <div class="dm-sidebar-head">
+              <h3>Messages</h3>
+              <span class="comment-date" id="dmMutualCountLabel">0 mutual</span>
+            </div>
+            <div class="dm-conversations-list" id="dmConversationsList"></div>
+          </aside>
+          <div class="dm-chat-pane">
+            <div class="dm-chat-header" id="dmChatHeader">
+              <span class="comment-date">Select a mutual follower to start chatting</span>
+            </div>
+            <div class="dm-thread" id="dmThread">
+              <div class="mod-empty" style="margin:auto;">Follow someone who follows you back to start direct messaging (just like Instagram).</div>
+            </div>
+            <form class="dm-composer hidden" id="dmComposerForm">
+              <input type="text" id="dmMessageInput" placeholder="Write a message..." maxlength="2000" autocomplete="off" required>
+              <button type="submit" class="primary-btn" id="dmSendBtn">Send</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Full-Page Instagram Reels / Swipe-Up Story Stream (opened from Feed) -->
+      <section class="story-stream-section hidden" id="storyStreamSection" aria-label="Swipeable story stream">
+        <div class="stream-sticky-bar">
+          <button type="button" class="secondary-btn stream-back-btn" id="closeStoryStreamBtn">← Feed</button>
+          <div class="stream-bar-meta">
+            <span class="eyebrow" id="streamTopicLabel" style="margin:0;">STORY STREAM</span>
+            <span class="comment-date" id="streamCountLabel">Swipe up for next</span>
+          </div>
+          <div class="stream-nav-arrows">
+            <button type="button" class="icon-btn" id="streamPrevBtn" title="Previous story" aria-label="Previous story">↑</button>
+            <button type="button" class="icon-btn" id="streamNextBtn" title="Next story" aria-label="Next story">↓</button>
+          </div>
+        </div>
+        <div class="story-stream-list" id="storyStreamList"></div>
       </section>
 
       <!-- Moderation Queue Section -->
@@ -723,7 +801,10 @@
         </div>
 
         <form id="commentForm" class="comment-composer">
-          <textarea id="commentInput" rows="3" maxlength="2000" placeholder="Share a thoughtful comment on this story..." required></textarea>
+          <div class="mention-wrap">
+            <textarea id="commentInput" rows="3" maxlength="2000" placeholder="Share a thoughtful comment… type @ to mention someone" required></textarea>
+            <div class="mention-dropdown hidden" id="mentionDropdown" role="listbox" aria-label="Mention user"></div>
+          </div>
           <div class="comment-composer-footer">
             <span class="spam-hint">Auto-checked for spam before publishing.</span>
             <button type="submit" class="primary-btn" id="submitCommentBtn">Post comment</button>

@@ -42,6 +42,12 @@ let articleAlerts = [];
 let notifPrefs = null;
 let newslettersList = [];
 let subscribersList = [];
+let dmConversations = [];
+let activeDmUser = null;
+let dmUnreadCount = 0;
+let lastLikedBlogId = null;
+let streamOrderedIds = [];
+let streamStartBlogId = null;
 
 
 function getPrefs() {
@@ -477,7 +483,7 @@ async function loadBlogs() {
     if (!response.ok) throw new Error('Failed to load stories');
     const data = await response.json();
     blogs = data.map(normalizeBlog);
-    await Promise.all([loadModerationQueue(), loadBookmarks(), loadLikedBlogs(), loadNotifications()]);
+    await Promise.all([loadModerationQueue(), loadBookmarks(), loadLikedBlogs(), loadNotifications(), loadWritersQuietly(), loadDmUnreadCount()]);
     render();
   } catch (error) {
     console.error(error);
@@ -569,6 +575,11 @@ async function toggleLikeBlog(blogId) {
     if (!res.ok) throw new Error('Could not update like');
     const data = await res.json();
     syncBlogAcrossLists(blogId, { is_liked: data.liked, likes_count: data.likes_count });
+    if (data.liked) {
+      lastLikedBlogId = String(blogId);
+    } else if (lastLikedBlogId === String(blogId)) {
+      lastLikedBlogId = null;
+    }
     await loadLikedBlogs();
     updateReaderEngagement();
     render();
@@ -809,6 +820,7 @@ async function openAuthorProfileModal(username) {
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="mod-action-btn ${p.is_following ? 'approve' : ''}" id="modalFollowBtn" data-follow-user="${p.id}">${p.is_following ? 'Following' : 'Follow'}</button>
             <button type="button" class="mod-action-btn ${p.is_subscribed ? 'approve' : ''}" data-subscribe-user="${p.id}">${p.is_subscribed ? 'Subscribed' : 'Subscribe'}</button>
+            ${p.is_mutual ? `<button type="button" class="primary-btn" style="padding:5px 12px;font-size:12px;" data-message-user="${p.id}">Message</button>` : `<span class="comment-date" style="align-self:center;">Follow each other to message</span>`}
           </div>`}
       </div>
       <div class="profile-stats-bar" style="margin-bottom:16px;">
@@ -1043,6 +1055,13 @@ async function loadComments(blogId) {
   }
 }
 
+function formatCommentWithMentions(text = '') {
+  const escaped = escapeHTML(text);
+  return escaped.replace(/@([a-zA-Z0-9_.-]+)/g, (match, username) =>
+    `<button type="button" class="mention-tag" data-open-mention="${escapeHTML(username)}">@${escapeHTML(username)}</button>`
+  );
+}
+
 function renderCommentNode(comment) {
   const dateStr = comment.created_at.endsWith('Z') ? comment.created_at : `${comment.created_at}Z`;
   const initial = (comment.author_username || '?')[0].toUpperCase();
@@ -1077,7 +1096,7 @@ function renderCommentNode(comment) {
           <button type="submit" class="primary-btn">Save</button>
         </div>
       </form>`
-    : `<p class="comment-body">${escapeHTML(comment.content)}</p>`;
+    : `<p class="comment-body">${formatCommentWithMentions(comment.content)}</p>`;
 
   const reasonHtml = comment.spam_reason && comment.status !== 'approved'
     ? `<span class="comment-reason ${comment.status === 'spam' ? 'spam' : ''}">${escapeHTML(comment.spam_reason)}</span>`
@@ -1282,6 +1301,8 @@ function updateStats() {
   if ($('bookmarkCount')) $('bookmarkCount').textContent = bookmarkedBlogs.length;
   if ($('likedCount')) $('likedCount').textContent = likedBlogs.length;
   if ($('notifCount')) $('notifCount').textContent = unreadNotifCount;
+  if ($('membersCount')) $('membersCount').textContent = writersList.length;
+  if ($('dmUnreadCount')) $('dmUnreadCount').textContent = dmUnreadCount;
   if ($('spamCount')) $('spamCount').textContent = spamBlogsCount;
   if ($('moderationCount')) {
     $('moderationCount').textContent = moderationQueue.counts?.total_flagged ?? spamBlogsCount;
@@ -1601,6 +1622,234 @@ function renderStoryCard(blog) {
   </article>`;
 }
 
+function buildStreamQueue(startBlog) {
+  const pool = [...(communityBlogs.length ? communityBlogs : blogs)].filter(
+    b => !b.is_spam && b.moderation_status !== 'spam'
+  );
+  const startCat = (startBlog.category || '').toLowerCase();
+
+  // Learn user's preferred categories from blogs they have liked
+  const likedCatScores = {};
+  likedBlogs.forEach(lb => {
+    const c = (lb.category || '').toLowerCase();
+    if (c) likedCatScores[c] = (likedCatScores[c] || 0) + 1;
+  });
+
+  const stopWords = new Set(['the', 'and', 'for', 'that', 'this', 'with', 'from', 'your', 'about', 'have', 'will', 'into', 'are', 'was', 'blog', 'story']);
+  const startTokens = new Set(
+    `${startBlog.title} ${startBlog.excerpt || ''} ${startBlog.category}`
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(w => w.length >= 3 && !stopWords.has(w))
+  );
+
+  const others = pool
+    .filter(b => b.id !== startBlog.id)
+    .map(b => {
+      let score = 0;
+      const bCat = (b.category || '').toLowerCase();
+      if (bCat === startCat) score += 20;
+      if (likedCatScores[bCat]) score += 6 * Math.min(likedCatScores[bCat], 3);
+      const tokens = `${b.title} ${b.excerpt || ''}`.toLowerCase().split(/[^a-z0-9]+/);
+      tokens.forEach(t => {
+        if (startTokens.has(t)) score += 3;
+      });
+      return { blog: b, score };
+    })
+    .sort((a, b) => b.score - a.score || (b.blog.likes_count || 0) - (a.blog.likes_count || 0) || new Date(b.blog.updatedAt) - new Date(a.blog.updatedAt))
+    .map(x => x.blog.id);
+
+  return [startBlog.id, ...others];
+}
+
+function openStoryStream(blogId) {
+  const start = findBlogById(blogId);
+  if (!start) return;
+  streamStartBlogId = String(blogId);
+  streamOrderedIds = buildStreamQueue(start);
+  currentView = 'stream';
+  $('breadcrumbTitle').textContent = start.title;
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function renderStoryStream() {
+  const listEl = $('storyStreamList');
+  const topicLabel = $('streamTopicLabel');
+  const countLabel = $('streamCountLabel');
+  if (!listEl) return;
+
+  const start = findBlogById(streamStartBlogId);
+  if (topicLabel) {
+    topicLabel.textContent = start ? `${(start.category || 'STORY').toUpperCase()} · CONTINUOUS STREAM` : 'STORY STREAM';
+  }
+  const ordered = streamOrderedIds.map(id => findBlogById(id)).filter(Boolean);
+  if (countLabel) {
+    countLabel.textContent = `${ordered.length} ${ordered.length === 1 ? 'story' : 'stories'} · Scroll down for more`;
+  }
+
+  listEl.innerHTML = ordered.map((blog, idx) => {
+    const isOwner = currentUser && Number(blog.owner_id) === Number(currentUser.id);
+    const displayName = blog.author_display_name || blog.author_username || 'Writer';
+    const username = blog.author_username || 'writer';
+    const initial = displayName[0].toUpperCase();
+    const isLast = idx === ordered.length - 1;
+
+    return `
+      <div class="stream-slide" data-slide-index="${idx}">
+        <article class="stream-story-article" data-stream-id="${blog.id}">
+          <div class="stream-story-scroll">
+            ${blog.cover_image ? `<div class="stream-story-cover"><img src="${escapeHTML(blog.cover_image)}" alt="${escapeHTML(blog.title)} cover" loading="lazy"></div>` : ''}
+            <div class="stream-story-inner">
+              <div class="stream-story-author-row">
+                <div class="feed-author-cluster" data-open-profile="${escapeHTML(username)}">
+                  <span class="feed-avatar">${escapeHTML(initial)}</span>
+                  <div class="feed-author-meta">
+                    <span class="feed-author-name">${escapeHTML(displayName)}</span>
+                    <span class="feed-author-sub">@${escapeHTML(username)} · ${formatDate(blog.updatedAt)} · ${estimateReadTime(blog.content)}</span>
+                  </div>
+                </div>
+                ${isOwner ? '' : `
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="mod-action-btn ${blog.is_following_author ? 'approve' : ''}" data-feed-follow="${blog.owner_id}">${blog.is_following_author ? 'Following' : 'Follow'}</button>
+                    <button type="button" class="mod-action-btn ${blog.is_subscribed_to_author ? 'approve' : ''}" data-feed-subscribe="${blog.owner_id}">${blog.is_subscribed_to_author ? 'Subscribed' : 'Subscribe'}</button>
+                  </div>`}
+              </div>
+
+              <div class="feed-post-tags">
+                <span class="category-tag" data-cat="${escapeHTML(blog.category)}">${escapeHTML(blog.category)}</span>
+                <span class="status-tag ${blog.status}">${blog.status === 'published' ? '● Published' : blog.status === 'scheduled' ? '◷ Scheduled' : '○ Draft'}</span>
+              </div>
+
+              <h2 class="stream-story-title">${escapeHTML(blog.title)}</h2>
+              ${blog.excerpt ? `<p class="stream-story-excerpt">${escapeHTML(blog.excerpt)}</p>` : ''}
+              <div class="stream-story-divider"></div>
+              <div class="stream-story-content">${escapeHTML(blog.content || '')}</div>
+              ${renderPhotoGallery(blog.images)}
+              <div class="stream-swipe-hint">${isLast ? 'You’re all caught up' : `↑ Swipe up for next · ${idx + 1} / ${ordered.length}`}</div>
+            </div>
+          </div>
+          <div class="stream-story-actions">
+            <button type="button" class="feed-action-btn ${blog.is_liked ? 'active-like' : ''}" data-feed-like="${blog.id}">
+              <span>${blog.is_liked ? '♥' : '♡'}</span><span>${blog.likes_count || 0}</span>
+            </button>
+            <button type="button" class="feed-action-btn" data-feed-comment="${blog.id}">
+              <span>💬</span><span>${blog.comment_count || 0}</span>
+            </button>
+            <button type="button" class="feed-action-btn ${blog.is_bookmarked ? 'active-bookmark' : ''}" data-feed-bookmark="${blog.id}">
+              <span>🔖</span><span>${blog.is_bookmarked ? 'Saved' : 'Save'}</span>
+            </button>
+            <button type="button" class="feed-action-btn" data-feed-share="${blog.id}">
+              <span>↗</span><span>Share</span>
+            </button>
+          </div>
+        </article>
+      </div>
+    `;
+  }).join('');
+
+  listEl.scrollTop = 0;
+  if (countLabel) {
+    countLabel.textContent = ordered.length ? `1 / ${ordered.length} · Swipe up for next` : '0 stories';
+  }
+}
+
+function renderFeedCardHtml(blog) {
+  const displayName = blog.author_display_name || blog.author_username || 'Writer';
+  const username = blog.author_username || 'writer';
+  const initial = displayName[0].toUpperCase();
+  const thumbUrl = blog.cover_image || (blog.images && blog.images[0]) || '';
+  const thumbHtml = thumbUrl
+    ? `<img src="${escapeHTML(thumbUrl)}" alt="${escapeHTML(blog.title)}" loading="lazy">`
+    : `<div class="yt-thumb-fallback"><span>${escapeHTML(blog.category || 'STORY')}</span><strong>${escapeHTML(blog.title)}</strong></div>`;
+
+  return `
+    <article class="yt-feed-card" data-feed-post="${blog.id}">
+      <div class="yt-thumb" data-open-feed-reader="${blog.id}">
+        ${thumbHtml}
+        <span class="yt-thumb-badge">${escapeHTML(estimateReadTime(blog.content))}</span>
+      </div>
+      <div class="yt-card-body">
+        <span class="comment-avatar" data-open-profile="${escapeHTML(username)}" style="cursor:pointer;flex-shrink:0;">${escapeHTML(initial)}</span>
+        <div class="yt-card-meta">
+          <h3 class="yt-card-title" data-open-feed-reader="${blog.id}">${escapeHTML(blog.title)}</h3>
+          <span class="yt-card-author" data-open-profile="${escapeHTML(username)}">@${escapeHTML(username)}</span>
+          <span class="yt-card-sub">${escapeHTML(blog.category)} · ${formatDate(blog.updatedAt)}${blog.images?.length ? ` · 📷 ${blog.images.length}` : ''}</span>
+        </div>
+      </div>
+      <div class="yt-card-actions">
+        <button type="button" class="feed-action-btn ${blog.is_liked ? 'active-like' : ''}" data-feed-like="${blog.id}">
+          <span>${blog.is_liked ? '♥' : '♡'}</span><span>${blog.likes_count || 0}</span>
+        </button>
+        <button type="button" class="feed-action-btn" data-feed-comment="${blog.id}">
+          <span>💬</span><span>${blog.comment_count || 0}</span>
+        </button>
+        <button type="button" class="feed-action-btn ${blog.is_bookmarked ? 'active-bookmark' : ''}" data-feed-bookmark="${blog.id}">
+          <span>🔖</span>
+        </button>
+        <button type="button" class="feed-action-btn" data-feed-share="${blog.id}">
+          <span>↗</span>
+        </button>
+      </div>
+    </article>
+  `;
+}
+
+function getSimilarBlogs(sourceBlog, allList) {
+  if (!sourceBlog) return [];
+  const stopWords = new Set(['the', 'and', 'for', 'that', 'this', 'with', 'from', 'your', 'about', 'have', 'will', 'into', 'are', 'was', 'were', 'blog', 'story']);
+  const sourceTokens = new Set(
+    `${sourceBlog.title} ${sourceBlog.excerpt || ''} ${sourceBlog.category}`
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(w => w.length >= 3 && !stopWords.has(w))
+  );
+  const srcCat = (sourceBlog.category || '').toLowerCase();
+
+  return allList
+    .filter(b => b.id !== sourceBlog.id)
+    .map(b => {
+      let score = 0;
+      if ((b.category || '').toLowerCase() === srcCat) score += 5;
+      const tokens = `${b.title} ${b.excerpt || ''}`.toLowerCase().split(/[^a-z0-9]+/);
+      tokens.forEach(t => {
+        if (sourceTokens.has(t)) score += 2;
+      });
+      return { blog: b, score };
+    })
+    .filter(x => x.score > 0)
+    .sort((a, b) => b.score - a.score || (b.blog.likes_count || 0) - (a.blog.likes_count || 0))
+    .slice(0, 6)
+    .map(x => x.blog);
+}
+
+function renderSimilarFeedShelf() {
+  const section = $('similarFeedSection');
+  const stream = $('similarFeedStream');
+  const heading = $('similarFeedHeading');
+  if (!section || !stream) return;
+
+  if (!lastLikedBlogId) {
+    section.classList.add('hidden');
+    return;
+  }
+  const source = findBlogById(lastLikedBlogId);
+  if (!source) {
+    section.classList.add('hidden');
+    return;
+  }
+
+  const similar = getSimilarBlogs(source, communityBlogs.length ? communityBlogs : blogs);
+  if (!similar.length) {
+    section.classList.add('hidden');
+    return;
+  }
+
+  if (heading) heading.textContent = `Similar to “${source.title}” (${source.category})`;
+  stream.innerHTML = similar.map(renderFeedCardHtml).join('');
+  section.classList.remove('hidden');
+}
+
 function renderSocialFeed() {
   const stream = $('socialFeedStream');
   if (!stream) return;
@@ -1610,70 +1859,13 @@ function renderSocialFeed() {
     .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 
   if (!list.length) {
-    stream.innerHTML = `<div class="mod-empty">${communityFeedScope === 'following' ? 'No posts from people you follow yet. Switch to “For you · All” or follow writers in My profile.' : 'No stories in the feed yet.'}</div>`;
+    stream.innerHTML = `<div class="mod-empty" style="grid-column:1/-1;">${communityFeedScope === 'following' ? 'No posts from people you follow yet. Switch to “For you · All” or follow writers in Members.' : 'No stories in the feed yet.'}</div>`;
+    $('similarFeedSection')?.classList.add('hidden');
     return;
   }
 
-  stream.innerHTML = list.map(blog => {
-    const isOwner = currentUser && Number(blog.owner_id) === Number(currentUser.id);
-    const displayName = blog.author_display_name || blog.author_username || 'Writer';
-    const username = blog.author_username || 'writer';
-    const initial = displayName[0].toUpperCase();
-    const bodyText = (blog.content || '').trim();
-    const showReadMore = bodyText.length > 260;
-
-    return `
-      <article class="feed-post" data-feed-post="${blog.id}">
-        <div class="feed-post-head">
-          <div class="feed-author-cluster" data-open-profile="${escapeHTML(username)}">
-            <span class="feed-avatar">${escapeHTML(initial)}</span>
-            <div class="feed-author-meta">
-              <span class="feed-author-name">${escapeHTML(displayName)}</span>
-              <span class="feed-author-sub">@${escapeHTML(username)} · ${formatDate(blog.updatedAt)} · ${estimateReadTime(blog.content)}</span>
-            </div>
-          </div>
-          ${isOwner ? '' : `
-            <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-              <button type="button" class="mod-action-btn ${blog.is_following_author ? 'approve' : ''}" data-feed-follow="${blog.owner_id}">${blog.is_following_author ? 'Following' : 'Follow'}</button>
-              <button type="button" class="mod-action-btn ${blog.is_subscribed_to_author ? 'approve' : ''}" data-feed-subscribe="${blog.owner_id}">${blog.is_subscribed_to_author ? 'Subscribed' : 'Subscribe'}</button>
-            </div>`}
-        </div>
-
-        <div class="feed-post-tags">
-          <span class="category-tag" data-cat="${escapeHTML(blog.category)}">${escapeHTML(blog.category)}</span>
-          <span class="status-tag ${blog.status}">${blog.status === 'published' ? '● Published' : blog.status === 'scheduled' ? `◷ Scheduled` : '○ Draft'}</span>
-        </div>
-
-        <div class="feed-post-body" data-open-feed-reader="${blog.id}">
-          ${blog.cover_image ? `<div class="feed-post-cover"><img src="${escapeHTML(blog.cover_image)}" alt="${escapeHTML(blog.title)} cover" loading="lazy"></div>` : ''}
-          <h3 class="feed-post-title">${escapeHTML(blog.title)}</h3>
-          ${blog.excerpt ? `<p class="feed-post-excerpt">${escapeHTML(blog.excerpt)}</p>` : ''}
-          <p class="feed-post-content">${escapeHTML(bodyText)}</p>
-          ${showReadMore ? `<span class="feed-read-more">Read full story →</span>` : ''}
-        </div>
-        ${renderPhotoGallery(blog.images)}
-
-        <div class="feed-action-bar">
-          <button type="button" class="feed-action-btn ${blog.is_liked ? 'active-like' : ''}" data-feed-like="${blog.id}">
-            <span>${blog.is_liked ? '♥' : '♡'}</span>
-            <span>${blog.likes_count || 0}</span>
-          </button>
-          <button type="button" class="feed-action-btn" data-feed-comment="${blog.id}">
-            <span>💬</span>
-            <span>${blog.comment_count || 0}</span>
-          </button>
-          <button type="button" class="feed-action-btn ${blog.is_bookmarked ? 'active-bookmark' : ''}" data-feed-bookmark="${blog.id}">
-            <span>🔖</span>
-            <span>${blog.is_bookmarked ? 'Saved' : 'Save'}</span>
-          </button>
-          <button type="button" class="feed-action-btn" data-feed-share="${blog.id}">
-            <span>↗</span>
-            <span>Share</span>
-          </button>
-        </div>
-      </article>
-    `;
-  }).join('');
+  stream.innerHTML = list.map(renderFeedCardHtml).join('');
+  renderSimilarFeedShelf();
 }
 
 function render() {
@@ -1686,18 +1878,37 @@ function render() {
   const isFeedView = currentView === 'feed';
   const isNotifView = currentView === 'notifications';
   const isNewsletterView = currentView === 'newsletters';
+  const isMembersView = currentView === 'members';
+  const isMessagesView = currentView === 'messages';
+  const isStreamView = currentView === 'stream';
 
-  document.querySelector('.spark-card')?.classList.toggle('hidden', isFeedView || isNotifView || isNewsletterView);
-  document.querySelector('.stats-row')?.classList.toggle('hidden', isFeedView || isNotifView || isNewsletterView);
-  $('storiesSection')?.classList.toggle('hidden', isModView || isProfileView || isFeedView || isNotifView || isNewsletterView);
+  document.querySelector('.spark-card')?.classList.toggle('hidden', isFeedView || isNotifView || isNewsletterView || isMembersView || isMessagesView || isStreamView);
+  document.querySelector('.stats-row')?.classList.toggle('hidden', isFeedView || isNotifView || isNewsletterView || isMembersView || isMessagesView || isStreamView);
+  document.querySelector('.hero-header')?.classList.toggle('hidden', isStreamView);
+  $('storiesSection')?.classList.toggle('hidden', isModView || isProfileView || isFeedView || isNotifView || isNewsletterView || isMembersView || isMessagesView || isStreamView);
   $('feedSection')?.classList.toggle('hidden', !isFeedView);
+  $('storyStreamSection')?.classList.toggle('hidden', !isStreamView);
   $('notificationsSection')?.classList.toggle('hidden', !isNotifView);
   $('newslettersSection')?.classList.toggle('hidden', !isNewsletterView);
+  $('membersSection')?.classList.toggle('hidden', !isMembersView);
+  $('messagesSection')?.classList.toggle('hidden', !isMessagesView);
   $('moderationSection')?.classList.toggle('hidden', !isModView);
   $('profileSection')?.classList.toggle('hidden', !isProfileView);
   $('communityTabs')?.classList.toggle('hidden', !isCommunityView);
   $('spamFilterSelect')?.classList.toggle('hidden', isCommunityView || currentView === 'bookmarks' || currentView === 'likes');
 
+  if (isStreamView) {
+    renderStoryStream();
+    return;
+  }
+  if (isMembersView) {
+    renderMembersDirectory();
+    return;
+  }
+  if (isMessagesView) {
+    renderDmSidebar();
+    return;
+  }
   if (isNotifView) {
     renderNotificationsSection();
     return;
@@ -1750,6 +1961,228 @@ function render() {
     $('emptyText').textContent = 'Create your first story and let the ideas flow.';
     $('emptyCreateBtn').textContent = '＋ Write your first story';
   }
+}
+
+// =========================================================
+// Members Directory, Direct Messages (Mutual) & @Mentions
+// =========================================================
+async function loadWritersQuietly() {
+  if (!getToken()) return;
+  try {
+    const res = await fetch(`${API_ROOT}/community/writers`, { headers: authHeaders() });
+    if (res.ok) {
+      writersList = await res.json();
+      updateStats();
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function renderMembersDirectory() {
+  const grid = $('membersDirectoryGrid');
+  if (!grid) return;
+  const query = ($('membersSearchInput')?.value || '').trim().toLowerCase();
+  const list = writersList.filter(w =>
+    !query || [w.username, w.display_name, w.bio].join(' ').toLowerCase().includes(query)
+  );
+  if ($('membersTotalPill')) $('membersTotalPill').textContent = writersList.length;
+
+  grid.innerHTML = list.length
+    ? list.map(w => `
+      <div class="writer-card">
+        <div class="writer-card-top">
+          <div class="writer-card-id" data-open-profile="${escapeHTML(w.username)}">
+            <span class="comment-avatar">${escapeHTML((w.display_name || w.username || '?')[0].toUpperCase())}</span>
+            <div>
+              <strong>${escapeHTML(w.display_name || w.username)}</strong>
+              <span>@${escapeHTML(w.username)}</span>
+            </div>
+          </div>
+          ${w.is_self ? `<span class="verified-pill">You</span>` : w.is_mutual ? `<span class="spam-badge approved">Mutual</span>` : ''}
+        </div>
+        <p class="writer-card-bio">${escapeHTML(w.bio || 'Member on Papertrail.')}</p>
+        <span class="writer-card-stats">${w.followers_count} followers · ${w.following_count} following · ${w.published_count} stories</span>
+        ${w.is_self ? '' : `
+          <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:4px;">
+            <button type="button" class="mod-action-btn ${w.is_following ? 'approve' : ''}" data-member-follow="${w.id}">${w.is_following ? 'Following' : 'Follow'}</button>
+            <button type="button" class="mod-action-btn ${w.is_subscribed ? 'approve' : ''}" data-member-sub="${w.id}">${w.is_subscribed ? 'Subscribed' : 'Subscribe'}</button>
+            ${w.is_mutual ? `<button type="button" class="primary-btn" style="padding:5px 11px;font-size:12px;" data-member-dm="${w.id}">Message</button>` : ''}
+          </div>`}
+      </div>
+    `).join('')
+    : `<div class="mod-empty">No matching members found.</div>`;
+}
+
+async function loadDmUnreadCount() {
+  if (!getToken()) return;
+  try {
+    const res = await fetch(`${API_ROOT}/messages/unread-count`, { headers: authHeaders() });
+    if (res.ok) {
+      const data = await res.json();
+      dmUnreadCount = data.unread_count || 0;
+      updateStats();
+    }
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+async function loadDmConversations(autoSelectUserId = null) {
+  if (!getToken()) return;
+  try {
+    const res = await fetch(`${API_ROOT}/messages/conversations`, { headers: authHeaders() });
+    if (!res.ok) throw new Error('Could not load conversations');
+    dmConversations = await res.json();
+    dmUnreadCount = dmConversations.reduce((s, c) => s + (c.unread_count || 0), 0);
+    updateStats();
+    renderDmSidebar();
+    if (autoSelectUserId) {
+      const target = dmConversations.find(c => Number(c.user.id) === Number(autoSelectUserId));
+      if (target) await openDmThread(target.user);
+    } else if (activeDmUser) {
+      const target = dmConversations.find(c => Number(c.user.id) === Number(activeDmUser.id));
+      if (target) await openDmThread(target.user);
+    }
+  } catch (err) {
+    console.error(err);
+    showToast('Could not load messages.');
+  }
+}
+
+function renderDmSidebar() {
+  const listEl = $('dmConversationsList');
+  if (!listEl) return;
+  if ($('dmMutualCountLabel')) {
+    $('dmMutualCountLabel').textContent = `${dmConversations.length} mutual`;
+  }
+  listEl.innerHTML = dmConversations.length
+    ? dmConversations.map(c => {
+      const u = c.user;
+      const active = activeDmUser && Number(activeDmUser.id) === Number(u.id);
+      return `
+        <button type="button" class="dm-conv-item ${active ? 'active' : ''}" data-dm-user-id="${u.id}">
+          <span class="comment-avatar">${escapeHTML((u.display_name || u.username || '?')[0].toUpperCase())}</span>
+          <div class="dm-conv-meta">
+            <strong>@${escapeHTML(u.username)}</strong>
+            <span class="dm-conv-preview">${escapeHTML(c.last_message || 'Say hello!')}</span>
+          </div>
+          ${c.unread_count ? `<span class="nav-badge badge-warn">${c.unread_count}</span>` : ''}
+        </button>
+      `;
+    }).join('')
+    : `<div class="mod-empty" style="margin:12px;">No mutual followers yet. Follow members who follow you back to unlock DMs.</div>`;
+}
+
+async function openDmThread(user) {
+  activeDmUser = user;
+  renderDmSidebar();
+  if ($('dmChatHeader')) {
+    $('dmChatHeader').innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;cursor:pointer;" data-open-profile="${escapeHTML(user.username)}">
+        <span class="comment-avatar">${escapeHTML((user.display_name || user.username || '?')[0].toUpperCase())}</span>
+        <div>
+          <strong style="display:block;font-size:14px;">${escapeHTML(user.display_name || user.username)}</strong>
+          <span class="comment-date">@${escapeHTML(user.username)} · Mutual</span>
+        </div>
+      </div>
+    `;
+  }
+  $('dmComposerForm')?.classList.remove('hidden');
+
+  try {
+    const res = await fetch(`${API_ROOT}/messages/${user.id}`, { headers: authHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Cannot open chat');
+    }
+    const msgs = await res.json();
+    const threadEl = $('dmThread');
+    if (threadEl) {
+      threadEl.innerHTML = msgs.length
+        ? msgs.map(m => {
+          const isMine = currentUser && Number(m.sender_id) === Number(currentUser.id);
+          const dateStr = m.created_at.endsWith('Z') ? m.created_at : `${m.created_at}Z`;
+          return `
+            <div class="dm-bubble ${isMine ? 'mine' : 'theirs'}">
+              ${escapeHTML(m.content)}
+              <span class="dm-bubble-time">${new Date(dateStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+            </div>
+          `;
+        }).join('')
+        : `<div class="mod-empty" style="margin:auto;">Start the conversation with @${escapeHTML(user.username)}!</div>`;
+      threadEl.scrollTop = threadEl.scrollHeight;
+    }
+    await loadDmUnreadCount();
+  } catch (err) {
+    showToast(err.message || 'Could not load conversation.');
+  }
+}
+
+async function handleSendDm(event) {
+  event.preventDefault();
+  if (!activeDmUser) return;
+  const input = $('dmMessageInput');
+  const content = (input?.value || '').trim();
+  if (!content) return;
+  try {
+    const res = await fetch(`${API_ROOT}/messages/${activeDmUser.id}`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ content }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Could not send message');
+    }
+    input.value = '';
+    await loadDmConversations(activeDmUser.id);
+  } catch (err) {
+    showToast(err.message || 'Could not send message.');
+  }
+}
+
+function updateMentionDropdown(textarea) {
+  const dropdown = $('mentionDropdown');
+  if (!dropdown || !textarea) return;
+  const pos = textarea.selectionStart ?? textarea.value.length;
+  const before = textarea.value.slice(0, pos);
+  const match = before.match(/@([a-zA-Z0-9_.-]*)$/);
+  if (!match) {
+    dropdown.classList.add('hidden');
+    return;
+  }
+  const q = match[1].toLowerCase();
+  const candidates = writersList
+    .filter(w => w.username && w.username.toLowerCase().includes(q))
+    .slice(0, 6);
+
+  if (!candidates.length) {
+    dropdown.classList.add('hidden');
+    return;
+  }
+
+  dropdown.innerHTML = candidates.map(w => `
+    <button type="button" class="mention-option" data-insert-mention="${escapeHTML(w.username)}">
+      <span class="comment-avatar" style="width:24px;height:24px;font-size:11px;">${escapeHTML((w.display_name || w.username)[0].toUpperCase())}</span>
+      <strong>@${escapeHTML(w.username)}</strong>
+      <span>${escapeHTML(w.display_name || '')}</span>
+    </button>
+  `).join('');
+  dropdown.classList.remove('hidden');
+}
+
+function insertMentionIntoComment(username) {
+  const textarea = $('commentInput');
+  const dropdown = $('mentionDropdown');
+  if (!textarea) return;
+  const pos = textarea.selectionStart ?? textarea.value.length;
+  const before = textarea.value.slice(0, pos).replace(/@([a-zA-Z0-9_.-]*)$/, `@${username} `);
+  const after = textarea.value.slice(pos);
+  textarea.value = before + after;
+  textarea.focus();
+  textarea.setSelectionRange(before.length, before.length);
+  dropdown?.classList.add('hidden');
 }
 
 // =========================================================
@@ -2293,6 +2726,8 @@ function setView(view) {
     bookmarks: 'Bookmarks',
     likes: 'Liked stories',
     profile: 'My profile',
+    members: 'Members',
+    messages: 'Messages',
     notifications: 'Notifications',
     newsletters: 'Newsletters',
     moderation: 'Moderation',
@@ -2315,6 +2750,10 @@ function setView(view) {
     loadLikedBlogs().then(render);
   } else if (view === 'profile') {
     loadMyProfileAndWriters();
+  } else if (view === 'members') {
+    loadWritersQuietly().then(renderMembersDirectory);
+  } else if (view === 'messages') {
+    loadDmConversations();
   } else if (view === 'notifications') {
     loadNotificationsCenter();
   } else if (view === 'newsletters') {
@@ -2734,6 +3173,57 @@ document.addEventListener('DOMContentLoaded', () => {
     const btn = event.target.closest('button[data-mob-view]');
     if (!btn) return;
     setView(btn.dataset.mobView);
+  });
+
+  // Members directory, Direct Messages & @Mention events
+  $('membersSearchInput')?.addEventListener('input', renderMembersDirectory);
+  $('membersDirectoryGrid')?.addEventListener('click', async event => {
+    const profEl = event.target.closest('[data-open-profile]');
+    if (profEl) {
+      openAuthorProfileModal(profEl.dataset.openProfile);
+      return;
+    }
+    const followBtn = event.target.closest('[data-member-follow]');
+    if (followBtn) {
+      await toggleFollowUser(Number(followBtn.dataset.memberFollow));
+      await loadWritersQuietly();
+      renderMembersDirectory();
+      return;
+    }
+    const subBtn = event.target.closest('[data-member-sub]');
+    if (subBtn) {
+      await toggleSubscribeNewsletter(Number(subBtn.dataset.memberSub));
+      await loadWritersQuietly();
+      renderMembersDirectory();
+      return;
+    }
+    const dmBtn = event.target.closest('[data-member-dm]');
+    if (dmBtn) {
+      const uid = Number(dmBtn.dataset.memberDm);
+      setView('messages');
+      await loadDmConversations(uid);
+    }
+  });
+  $('dmConversationsList')?.addEventListener('click', event => {
+    const item = event.target.closest('[data-dm-user-id]');
+    if (!item) return;
+    const conv = dmConversations.find(c => Number(c.user.id) === Number(item.dataset.dmUserId));
+    if (conv) openDmThread(conv.user);
+  });
+  $('dmChatHeader')?.addEventListener('click', event => {
+    const profEl = event.target.closest('[data-open-profile]');
+    if (profEl) openAuthorProfileModal(profEl.dataset.openProfile);
+  });
+  $('dmComposerForm')?.addEventListener('submit', handleSendDm);
+  $('commentInput')?.addEventListener('input', event => updateMentionDropdown(event.target));
+  $('commentInput')?.addEventListener('blur', () => {
+    setTimeout(() => $('mentionDropdown')?.classList.add('hidden'), 180);
+  });
+  $('mentionDropdown')?.addEventListener('mousedown', event => {
+    const opt = event.target.closest('[data-insert-mention]');
+    if (!opt) return;
+    event.preventDefault();
+    insertMentionIntoComment(opt.dataset.insertMention);
   });
 
   // Notifications, Article Alerts & Newsletter Studio events
@@ -3165,6 +3655,32 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       return;
     }
+    const msgBtn = event.target.closest('[data-message-user]');
+    if (msgBtn) {
+      const uid = Number(msgBtn.dataset.messageUser);
+      closeProfileModal();
+      setView('messages');
+      loadDmConversations(uid);
+      return;
+    }
+    const readAction = event.target.closest('button[data-action="read"]');
+    if (readAction) {
+      event.stopPropagation();
+      closeProfileModal();
+      openStoryStream(readAction.dataset.id);
+      return;
+    }
+    const otherAction = event.target.closest('button[data-action]');
+    if (otherAction) {
+      handleStoryGridClick(event);
+      return;
+    }
+    const card = event.target.closest('[data-open-blog-card]');
+    if (card) {
+      closeProfileModal();
+      openStoryStream(card.dataset.openBlogCard);
+      return;
+    }
     handleStoryGridClick(event);
   });
 
@@ -3261,6 +3777,11 @@ document.addEventListener('DOMContentLoaded', () => {
     input.value = '';
   });
   $('commentsList')?.addEventListener('click', event => {
+    const mentionBtn = event.target.closest('[data-open-mention]');
+    if (mentionBtn) {
+      openAuthorProfileModal(mentionBtn.dataset.openMention);
+      return;
+    }
     const replyBtn = event.target.closest('button[data-reply-to]');
     if (replyBtn) {
       activeReplyParentId = Number(replyBtn.dataset.replyTo);
@@ -3344,7 +3865,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('feedScopeTabs').querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c === btn));
     loadCommunityFeed();
   });
-  $('socialFeedStream')?.addEventListener('click', event => {
+  function handleFeedCardEvents(event) {
     const lbTile = event.target.closest('[data-lightbox-src]');
     if (lbTile) {
       openLightbox(lbTile.dataset.lightboxSrc);
@@ -3388,8 +3909,51 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const bodyEl = event.target.closest('[data-open-feed-reader]');
     if (bodyEl) {
-      openReader(bodyEl.dataset.openFeedReader);
+      openStoryStream(bodyEl.dataset.openFeedReader);
     }
+  }
+  $('socialFeedStream')?.addEventListener('click', handleFeedCardEvents);
+  $('similarFeedStream')?.addEventListener('click', handleFeedCardEvents);
+  $('storyStreamList')?.addEventListener('click', handleFeedCardEvents);
+  $('closeStoryStreamBtn')?.addEventListener('click', () => {
+    setView('feed');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  function scrollStreamBySlide(direction) {
+    const listEl = $('storyStreamList');
+    if (!listEl) return;
+    const h = listEl.clientHeight || window.innerHeight;
+    listEl.scrollBy({ top: direction * h, behavior: 'smooth' });
+  }
+
+  $('streamPrevBtn')?.addEventListener('click', () => scrollStreamBySlide(-1));
+  $('streamNextBtn')?.addEventListener('click', () => scrollStreamBySlide(1));
+
+  $('storyStreamList')?.addEventListener('scroll', () => {
+    const listEl = $('storyStreamList');
+    const countLabel = $('streamCountLabel');
+    if (!listEl || !countLabel || !streamOrderedIds.length) return;
+    const h = listEl.clientHeight || 1;
+    const idx = Math.min(streamOrderedIds.length, Math.max(1, Math.round(listEl.scrollTop / h) + 1));
+    countLabel.textContent = `${idx} / ${streamOrderedIds.length} · Swipe up for next`;
+  });
+
+  document.addEventListener('keydown', event => {
+    if (currentView !== 'stream') return;
+    if (!$('readerModal')?.classList.contains('hidden')) return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      scrollStreamBySlide(1);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      scrollStreamBySlide(-1);
+    }
+  });
+  $('dismissSimilarBtn')?.addEventListener('click', () => {
+    lastLikedBlogId = null;
+    $('similarFeedSection')?.classList.add('hidden');
   });
 
   // Sidebar account & Settings modal events

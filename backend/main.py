@@ -6,7 +6,7 @@ from sqlalchemy import text
 
 from database import engine, Base
 import models
-from routers import blogs, auth, comments, moderation, community, chatbot, notifications, newsletters
+from routers import blogs, auth, comments, moderation, community, chatbot, notifications, newsletters, messages
 
 # Create SQLite tables automatically
 Base.metadata.create_all(bind=engine)
@@ -64,6 +64,7 @@ app.include_router(community.router)
 app.include_router(chatbot.router)
 app.include_router(notifications.router)
 app.include_router(newsletters.router)
+app.include_router(messages.router)
 
 
 @app.get("/")
