@@ -1,0 +1,16 @@
+{
+  "name": "Papertrail — Editorial Writing Studio",
+  "short_name": "Papertrail",
+  "description": "Write thoughtfully, publish beautifully, and connect with readers.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1b4d3e",
+  "icons": [
+    {
+      "src": "assets/papertrail-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

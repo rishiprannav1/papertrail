@@ -317,6 +317,24 @@ def toggle_like(
     return {"liked": liked, "likes_count": likes_count}
 
 
+# 3b. List users who liked a blog (Instagram-style "Liked by" list)
+@router.get("/blogs/{blog_id}/likes", response_model=List[PublicProfileResponse])
+def get_blog_likers(
+    blog_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _get_accessible_blog(db, blog_id, current_user)
+    rows = (
+        db.query(BlogLike)
+        .options(joinedload(BlogLike.user))
+        .filter(BlogLike.blog_id == blog_id)
+        .order_by(BlogLike.created_at.desc())
+        .all()
+    )
+    return [_build_public_profile(db, r.user, current_user) for r in rows if r.user is not None]
+
+
 # 4. Toggle bookmark on a blog
 @router.post("/blogs/{blog_id}/bookmark")
 def toggle_bookmark(

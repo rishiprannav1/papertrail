@@ -56,8 +56,10 @@ def create_notification(
     if not type_enabled_map.get(notif_type, True) and not force_push and not force_email:
         return None
 
-    # Likes are strictly in-app / push only — never send Gmail for likes
-    use_email = bool((prefs.email_enabled or force_email) and notif_type != "like")
+    # In-app + Papertrail pop-out notifications for all activity.
+    # Only send Gmail for explicit email-worthy events (never likes, comments, follows, or DMs by default).
+    email_types = {"newsletter", "news_alert"}
+    use_email = bool(force_email or (prefs.email_enabled and notif_type in email_types))
     use_push = bool(prefs.push_enabled or force_push)
 
     notif = Notification(

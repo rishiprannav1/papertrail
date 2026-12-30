@@ -38,6 +38,8 @@ let activeProfileModalUsername = null;
 let editorImages = [];
 let notificationsList = [];
 let unreadNotifCount = 0;
+let lastSeenNotifId = 0;
+let notifInitialLoaded = false;
 let articleAlerts = [];
 let notifPrefs = null;
 let newslettersList = [];
@@ -45,6 +47,8 @@ let subscribersList = [];
 let dmConversations = [];
 let activeDmUser = null;
 let dmUnreadCount = 0;
+let lastDmMessageIds = '';
+let isSendingDm = false;
 let lastLikedBlogId = null;
 let streamOrderedIds = [];
 let streamStartBlogId = null;
@@ -180,9 +184,28 @@ function saveSettings(event) {
   showToast('Workspace settings saved.');
 }
 
-function getToken() { return localStorage.getItem(TOKEN_KEY); }
-function setToken(token) { localStorage.setItem(TOKEN_KEY, token); }
-function clearToken() { localStorage.removeItem(TOKEN_KEY); }
+// Per-tab JWT isolation: sessionStorage lets two browser tabs stay logged in
+// as DIFFERENT users simultaneously without overwriting each other's session!
+function getToken() {
+  const tabToken = sessionStorage.getItem(TOKEN_KEY);
+  if (tabToken) return tabToken;
+  const saved = localStorage.getItem(TOKEN_KEY);
+  if (saved) {
+    sessionStorage.setItem(TOKEN_KEY, saved);
+    return saved;
+  }
+  return null;
+}
+
+function setToken(token) {
+  sessionStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+function clearToken() {
+  sessionStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_KEY);
+}
 function authHeaders(extra = {}) {
   const token = getToken();
   return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
@@ -879,6 +902,45 @@ async function openConnectionsModal(type, userId, username) {
   } catch (err) {
     console.error(err);
     showToast(`Could not load ${type}.`);
+  }
+}
+
+async function openLikesModal(blogId) {
+  if (!blogId) return;
+  try {
+    const res = await fetch(`${API_ROOT}/community/blogs/${blogId}/likes`, {
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error('Could not load likes');
+    const likers = await res.json();
+    const blog = findBlogById(blogId);
+    $('likesModalTitle').textContent = blog ? `Likes · ${likers.length}` : 'Liked by';
+    $('likesModalList').innerHTML = likers.length
+      ? likers.map(u => `
+        <div class="connection-row">
+          <div class="connection-row-info" data-open-profile="${escapeHTML(u.username)}">
+            <span class="comment-avatar">${escapeHTML((u.display_name || u.username || '?')[0].toUpperCase())}</span>
+            <div>
+              <strong style="display:block;font-size:14px;">${escapeHTML(u.display_name || u.username)}</strong>
+              <span style="font-size:12px;color:var(--accent);">@${escapeHTML(u.username)}</span>
+            </div>
+          </div>
+          ${u.is_self ? `<span class="verified-pill">You</span>` : `<button type="button" class="mod-action-btn ${u.is_following ? 'approve' : ''}" data-liker-follow="${u.id}">${u.is_following ? 'Following' : 'Follow'}</button>`}
+        </div>
+      `).join('')
+      : `<div class="mod-empty">No likes yet.</div>`;
+    $('likesModal')?.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  } catch (err) {
+    console.error(err);
+    showToast('Could not load list of likes.');
+  }
+}
+
+function closeLikesModal() {
+  $('likesModal')?.classList.add('hidden');
+  if ($('readerModal')?.classList.contains('hidden') && $('profileModal')?.classList.contains('hidden') && currentView !== 'stream') {
+    document.body.style.overflow = '';
   }
 }
 
@@ -1733,6 +1795,7 @@ function renderStoryStream() {
             <button type="button" class="feed-action-btn ${blog.is_liked ? 'active-like' : ''}" data-feed-like="${blog.id}">
               <span>${blog.is_liked ? '♥' : '♡'}</span><span>${blog.likes_count || 0}</span>
             </button>
+            ${(blog.likes_count || 0) > 0 ? `<button type="button" class="text-action" style="font-size:12px;" data-open-likers="${blog.id}">Likes</button>` : ''}
             <button type="button" class="feed-action-btn" data-feed-comment="${blog.id}">
               <span>💬</span><span>${blog.comment_count || 0}</span>
             </button>
@@ -2094,37 +2157,92 @@ async function openDmThread(user) {
     const res = await fetch(`${API_ROOT}/messages/${user.id}`, { headers: authHeaders() });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
+      if (res.status === 403) {
+        $('dmThread').innerHTML = `<div class="mod-empty" style="margin:auto;">Follow each other to message @${escapeHTML(user.username)}.</div>`;
+        $('dmComposerForm')?.classList.add('hidden');
+      }
       throw new Error(err.detail || 'Cannot open chat');
     }
     const msgs = await res.json();
-    const threadEl = $('dmThread');
-    if (threadEl) {
-      threadEl.innerHTML = msgs.length
-        ? msgs.map(m => {
-          const isMine = currentUser && Number(m.sender_id) === Number(currentUser.id);
-          const dateStr = m.created_at.endsWith('Z') ? m.created_at : `${m.created_at}Z`;
-          return `
-            <div class="dm-bubble ${isMine ? 'mine' : 'theirs'}">
-              ${escapeHTML(m.content)}
-              <span class="dm-bubble-time">${new Date(dateStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-            </div>
-          `;
-        }).join('')
-        : `<div class="mod-empty" style="margin:auto;">Start the conversation with @${escapeHTML(user.username)}!</div>`;
-      threadEl.scrollTop = threadEl.scrollHeight;
-    }
+    const signature = msgs.map(m => `${m.id}:${m.is_read}`).join(',');
+    lastDmMessageIds = signature;
+    renderDmMessages(msgs, user.username);
     await loadDmUnreadCount();
   } catch (err) {
     showToast(err.message || 'Could not load conversation.');
   }
 }
 
+function renderDmMessages(msgs, otherUsername) {
+  const threadEl = $('dmThread');
+  if (!threadEl) return;
+  const prevScroll = threadEl.scrollTop;
+  const nearBottom = threadEl.scrollHeight - threadEl.scrollTop - threadEl.clientHeight < 140;
+  threadEl.innerHTML = msgs.length
+    ? msgs.map(m => {
+      const isMine = currentUser && Number(m.sender_id) === Number(currentUser.id);
+      const dateStr = m.created_at.endsWith('Z') ? m.created_at : `${m.created_at}Z`;
+      const timeStr = new Date(dateStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const receipt = isMine ? (m.pending ? ' · …' : m.is_read ? ' · ✓✓' : ' · ✓') : '';
+      return `<div class="dm-bubble ${isMine ? 'mine' : 'theirs'}"><span class="dm-bubble-text">${escapeHTML(m.content)}</span><span class="dm-bubble-time">${timeStr}${receipt}</span></div>`;
+    }).join('')
+    : `<div class="mod-empty" style="margin:auto;">Start the conversation with @${escapeHTML(otherUsername)}!</div>`;
+  if (nearBottom || msgs.length <= 20) {
+    threadEl.scrollTop = threadEl.scrollHeight;
+  } else {
+    threadEl.scrollTop = prevScroll;
+  }
+}
+
+async function pollLiveDmThread() {
+  if (!getToken() || currentView !== 'messages') return;
+  try {
+    const convRes = await fetch(`${API_ROOT}/messages/conversations`, { headers: authHeaders() });
+    if (convRes.ok) {
+      dmConversations = await convRes.json();
+      dmUnreadCount = dmConversations.reduce((s, c) => s + (c.unread_count || 0), 0);
+      updateStats();
+      renderDmSidebar();
+    }
+    if (activeDmUser) {
+      const res = await fetch(`${API_ROOT}/messages/${activeDmUser.id}`, { headers: authHeaders() });
+      if (res.ok) {
+        const msgs = await res.json();
+        const sig = msgs.map(m => `${m.id}:${m.is_read}`).join(',');
+        if (sig !== lastDmMessageIds) {
+          lastDmMessageIds = sig;
+          renderDmMessages(msgs, activeDmUser.username);
+        }
+      }
+    }
+  } catch {
+    // Silent background sync
+  }
+}
+
 async function handleSendDm(event) {
   event.preventDefault();
-  if (!activeDmUser) return;
+  if (!activeDmUser || isSendingDm) return;
   const input = $('dmMessageInput');
+  const sendBtn = $('dmSendBtn');
   const content = (input?.value || '').trim();
   if (!content) return;
+
+  isSendingDm = true;
+  if (sendBtn) sendBtn.disabled = true;
+  if (input) input.value = '';
+
+  // Optimistic instant bubble so chat feels 0ms responsive and prevents double-sends
+  const threadEl = $('dmThread');
+  const optimistic = document.createElement('div');
+  optimistic.className = 'dm-bubble mine';
+  optimistic.innerHTML = `<span class="dm-bubble-text">${escapeHTML(content)}</span><span class="dm-bubble-time">Sending…</span>`;
+  if (threadEl) {
+    threadEl.querySelector('.mod-empty')?.remove();
+    threadEl.appendChild(optimistic);
+    threadEl.scrollTop = threadEl.scrollHeight;
+  }
+
   try {
     const res = await fetch(`${API_ROOT}/messages/${activeDmUser.id}`, {
       method: 'POST',
@@ -2135,10 +2253,15 @@ async function handleSendDm(event) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || 'Could not send message');
     }
-    input.value = '';
-    await loadDmConversations(activeDmUser.id);
+    await pollLiveDmThread();
   } catch (err) {
+    optimistic.remove();
+    if (input) input.value = content;
     showToast(err.message || 'Could not send message.');
+  } finally {
+    isSendingDm = false;
+    if (sendBtn) sendBtn.disabled = false;
+    input?.focus();
   }
 }
 
@@ -2188,17 +2311,99 @@ function insertMentionIntoComment(username) {
 // =========================================================
 // Notifications, News Article Alerts, Email & Push
 // =========================================================
-function triggerBrowserPush(title, body) {
-  if (typeof Notification === 'undefined') return;
-  if (Notification.permission === 'granted') {
-    try {
-      new Notification(title, {
-        body,
-        icon: 'assets/papertrail-logo.svg',
-      });
-    } catch {
-      // Ignore if browser blocks Notification constructor in file:// context
+function playNotifChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.08);
+    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.22);
+  } catch {
+    // Ignore autoplay restrictions before user interaction
+  }
+}
+
+let swRegistration = null;
+
+if ('serviceWorker' in navigator && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    swRegistration = reg;
+  }).catch(() => {});
+
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.data?.type === 'pt_notif_click') {
+      const d = event.data.data || {};
+      if (d.blog_id) openReader(d.blog_id);
+      else if (d.is_dm) setView('messages');
+      else setView('notifications');
     }
+  });
+}
+
+async function triggerBrowserPush(title, body, notif = null) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+
+  const isDm = (title || '').toLowerCase().includes('new message from');
+  const options = {
+    body: body || '',
+    icon: 'assets/papertrail-logo.svg',
+    badge: 'assets/papertrail-logo.svg',
+    tag: notif?.id ? `papertrail-${notif.id}` : `papertrail-${Date.now()}`,
+    renotify: true,
+    requireInteraction: false,
+    data: {
+      blog_id: notif?.blog_id || null,
+      is_dm: isDm,
+    },
+  };
+
+  // Prefer Service Worker showNotification — works reliably with macOS Notification Center
+  try {
+    const reg = swRegistration || (await navigator.serviceWorker?.getRegistration?.());
+    if (reg && reg.showNotification) {
+      await reg.showNotification(title, options);
+      return;
+    }
+  } catch {
+    // Fallback to Notification constructor below
+  }
+
+  try {
+    const n = new Notification(title, options);
+    n.onclick = () => {
+      window.focus();
+      if (options.data.blog_id) openReader(options.data.blog_id);
+      else if (isDm) setView('messages');
+      else setView('notifications');
+      n.close();
+    };
+  } catch {
+    // Ignore if blocked in file:// context
+  }
+}
+
+function updatePushButtonState() {
+  const btn = $('enablePushBtn');
+  if (!btn) return;
+  if (typeof Notification === 'undefined') {
+    btn.textContent = 'Push unavailable';
+    btn.disabled = true;
+  } else if (Notification.permission === 'granted') {
+    btn.textContent = 'OS notifications ON ✓';
+    btn.classList.add('approve');
+  } else if (Notification.permission === 'denied') {
+    btn.textContent = 'OS alerts blocked';
+  } else {
+    btn.textContent = 'Enable OS notifications';
   }
 }
 
@@ -2208,21 +2413,77 @@ async function requestBrowserPushPermission() {
     return;
   }
   const perm = await Notification.requestPermission();
+  updatePushButtonState();
   if (perm === 'granted') {
-    showToast('Browser push notifications enabled!');
-    triggerBrowserPush('Papertrail Push Enabled', 'You will receive alerts for matching stories, comments, and newsletters.');
+    showToast('Native Papertrail notifications enabled!');
+    triggerBrowserPush('Papertrail Notifications Active', 'You will get pop-out alerts for likes, comments, DMs, and new stories.');
   } else {
     showToast('Push permission denied or dismissed.');
   }
 }
 
-async function loadNotifications() {
+function showPapertrailPopup(notif) {
+  const stack = $('ptNotifStack');
+  if (!stack || !notif) return;
+
+  const popup = document.createElement('div');
+  popup.className = 'pt-notif-popup';
+  popup.innerHTML = `
+    <div class="pt-notif-logo"><img src="assets/papertrail-logo.svg" alt="Papertrail"></div>
+    <div class="pt-notif-body">
+      <span class="pt-notif-brand">Papertrail</span>
+      <span class="pt-notif-title">${escapeHTML(notif.title || 'New notification')}</span>
+      <span class="pt-notif-msg">${escapeHTML(notif.message || '')}</span>
+    </div>
+    <button type="button" class="pt-notif-close" aria-label="Dismiss">✕</button>
+  `;
+
+  popup.addEventListener('click', e => {
+    if (e.target.closest('.pt-notif-close')) {
+      popup.remove();
+      return;
+    }
+    popup.remove();
+    if (notif.blog_id) {
+      openReader(notif.blog_id);
+    } else if ((notif.title || '').toLowerCase().includes('new message from')) {
+      setView('messages');
+    } else {
+      setView('notifications');
+    }
+  });
+
+  stack.prepend(popup);
+  while (stack.children.length > 4) {
+    stack.lastElementChild?.remove();
+  }
+  setTimeout(() => popup.remove(), 6000);
+}
+
+async function loadNotifications(showPopupsForNew = false) {
   if (!getToken()) return;
   try {
     const res = await fetch(`${API_ROOT}/notifications/`, { headers: authHeaders() });
     if (res.status === 401 || !res.ok) return;
     const data = await res.json();
-    notificationsList = data.notifications || [];
+    const list = data.notifications || [];
+    const maxId = list.reduce((m, n) => Math.max(m, Number(n.id || 0)), 0);
+
+    if (notifInitialLoaded && showPopupsForNew && maxId > lastSeenNotifId) {
+      const fresh = list
+        .filter(n => Number(n.id || 0) > lastSeenNotifId && !n.is_read)
+        .slice(0, 3)
+        .reverse();
+      fresh.forEach(n => {
+        showPapertrailPopup(n);
+        triggerBrowserPush(n.title, n.message, n);
+      });
+      if (fresh.length) playNotifChime();
+    }
+
+    lastSeenNotifId = Math.max(lastSeenNotifId, maxId);
+    notifInitialLoaded = true;
+    notificationsList = list;
     unreadNotifCount = data.unread_count || 0;
     updateStats();
   } catch (err) {
@@ -2258,6 +2519,7 @@ async function loadNotificationsCenter() {
 }
 
 function renderNotificationsSection() {
+  updatePushButtonState();
   const catSelect = $('alertCategorySelect');
   if (catSelect) {
     const topics = ['All', ...getAllTopics()];
@@ -2372,8 +2634,9 @@ async function handleSendTestNotification() {
     });
     if (!res.ok) throw new Error('Test failed');
     const created = await res.json();
+    showPapertrailPopup(created);
     triggerBrowserPush(created.title, created.message);
-    showToast(created.channel_email ? 'Test alert sent (In-app + Push + Email)!' : 'Test alert created (In-app + Push)!');
+    showToast('Papertrail pop-out notification sent!');
     await loadNotificationsCenter();
   } catch (err) {
     console.error(err);
@@ -3048,6 +3311,12 @@ function updateReaderEngagement() {
     likeBtn.querySelector('.engage-icon').textContent = activeReaderBlog.is_liked ? '♥' : '♡';
     $('readerLikeCount').textContent = activeReaderBlog.likes_count || 0;
   }
+  const likedByBtn = $('readerLikedByBtn');
+  if (likedByBtn) {
+    const cnt = activeReaderBlog.likes_count || 0;
+    likedByBtn.classList.toggle('hidden', cnt <= 0);
+    likedByBtn.textContent = cnt === 1 ? '1 like · View' : `${cnt} likes · View`;
+  }
   const bmBtn = $('readerBookmarkBtn');
   if (bmBtn) {
     bmBtn.classList.toggle('active-bookmark', Boolean(activeReaderBlog.is_bookmarked));
@@ -3535,6 +3804,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }, 60000);
 
+  // Real-time simultaneous DM sync (every 2.5s while viewing Messages)
+  setInterval(pollLiveDmThread, 2500);
+
+  // Real-time Papertrail pop-out notification polling (every 4 seconds)
+  setInterval(() => {
+    if (getToken()) {
+      loadNotifications(true);
+      loadDmUnreadCount();
+    }
+  }, 4000);
+
   // Check shareable slug URL (#/username/blog_id)
   window.addEventListener('hashchange', checkHashSlugRoute);
   $('defaultCoversRow')?.addEventListener('click', event => {
@@ -3576,6 +3856,25 @@ document.addEventListener('DOMContentLoaded', () => {
   $('readerEditBtn').addEventListener('click', () => editBlog(activeReaderId));
   $('readerDeleteBtn').addEventListener('click', () => deleteBlog(activeReaderId));
   $('readerLikeBtn')?.addEventListener('click', () => activeReaderId && toggleLikeBlog(activeReaderId));
+  $('readerLikedByBtn')?.addEventListener('click', () => activeReaderId && openLikesModal(activeReaderId));
+  $('closeLikesModalBtn')?.addEventListener('click', closeLikesModal);
+  $('likesModal')?.addEventListener('click', event => {
+    if (event.target === $('likesModal')) closeLikesModal();
+  });
+  $('likesModalList')?.addEventListener('click', async event => {
+    const profEl = event.target.closest('[data-open-profile]');
+    if (profEl) {
+      closeLikesModal();
+      openAuthorProfileModal(profEl.dataset.openProfile);
+      return;
+    }
+    const followBtn = event.target.closest('[data-liker-follow]');
+    if (followBtn) {
+      await toggleFollowUser(Number(followBtn.dataset.likerFollow));
+      followBtn.classList.toggle('approve');
+      followBtn.textContent = followBtn.classList.contains('approve') ? 'Following' : 'Follow';
+    }
+  });
   $('readerBookmarkBtn')?.addEventListener('click', () => activeReaderId && toggleBookmarkBlog(activeReaderId));
   $('readerShareBtn')?.addEventListener('click', () => {
     $('readerShareStrip')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -3849,6 +4148,7 @@ document.addEventListener('DOMContentLoaded', () => {
       closeSettingsModal();
       closeProfileModal();
       closeConnectionsModal();
+      closeLikesModal();
       closeShareModal();
       closeLightbox();
       closeMobileDrawer();
@@ -3884,6 +4184,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const subBtn = event.target.closest('[data-feed-subscribe]');
     if (subBtn) {
       toggleSubscribeNewsletter(Number(subBtn.dataset.feedSubscribe));
+      return;
+    }
+    const likersBtn = event.target.closest('[data-open-likers]');
+    if (likersBtn) {
+      openLikesModal(likersBtn.dataset.openLikers);
       return;
     }
     const likeBtn = event.target.closest('[data-feed-like]');

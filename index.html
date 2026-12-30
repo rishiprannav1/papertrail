@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Papertrail — Editorial Writing Studio</title>
   <link rel="icon" type="image/svg+xml" href="assets/papertrail-logo.svg">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1b4d3e">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -739,6 +741,7 @@
             <span class="engage-icon">♡</span>
             <span id="readerLikeCount">0</span>
           </button>
+          <button type="button" class="text-action hidden" id="readerLikedByBtn" title="See who liked this story">Liked by</button>
           <button type="button" class="engage-btn" id="readerBookmarkBtn">
             <span class="engage-icon">🔖</span>
             <span id="readerBookmarkLabel">Save</span>
@@ -1025,6 +1028,20 @@
     </div>
   </div>
 
+  <!-- Liked By Modal (Instagram-style list of users who liked a blog) -->
+  <div class="modal-backdrop hidden" id="likesModal" role="dialog" aria-modal="true" aria-labelledby="likesModalTitle">
+    <div class="editor-modal connections-modal">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">LIKES</p>
+          <h2 id="likesModalTitle">Liked by</h2>
+        </div>
+        <button class="icon-btn" id="closeLikesModalBtn" aria-label="Close likes list">✕</button>
+      </div>
+      <div id="likesModalList" class="connections-list"></div>
+    </div>
+  </div>
+
   <!-- Followers / Following Modal -->
   <div class="modal-backdrop hidden" id="connectionsModal" role="dialog" aria-modal="true" aria-labelledby="connectionsModalTitle">
     <div class="editor-modal connections-modal">
@@ -1195,6 +1212,9 @@
       <button type="submit" class="ai-send-btn" id="aiSendBtn" aria-label="Send message">↑</button>
     </form>
   </section>
+
+  <!-- Live Papertrail Pop-Out Notification Stack (Top-Right) -->
+  <div class="pt-notif-stack" id="ptNotifStack" aria-live="polite" aria-label="Papertrail notifications"></div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="main.js"></script>
