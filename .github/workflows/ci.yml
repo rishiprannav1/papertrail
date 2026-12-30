@@ -1,0 +1,39 @@
+name: Papertrail CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install backend dependencies
+        run: |
+          cd backend
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify backend imports & syntax
+        run: |
+          cd backend
+          python -m py_compile main.py database.py models.py schemas.py auth.py email_utils.py spam_filter.py seed.py routers/*.py
+          python -c "import main; print('Loaded routes:', len(main.app.routes))"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verify frontend JavaScript syntax
+        run: node --check main.js

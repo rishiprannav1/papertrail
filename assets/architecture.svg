@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="1120" height="340" role="img" aria-label="Papertrail System Architecture">
+  <rect width="1120" height="340" rx="20" fill="#faf9f6" stroke="#e8e5de" stroke-width="2"/>
+  <text x="40" y="42" font-family="Georgia, serif" font-size="20" font-weight="700" fill="#161614">Papertrail System Architecture</text>
+  <text x="40" y="64" font-family="-apple-system, sans-serif" font-size="12" fill="#8b887f">Modular FastAPI backend • Vanilla ES frontend • SQLite ORM (14 tables) • Optional Gemini AI &amp; Gmail SMTP</text>
+
+  <!-- Frontend -->
+  <g transform="translate(40, 102)">
+    <rect width="230" height="190" rx="14" fill="#ffffff" stroke="#1b4d3e" stroke-width="2"/>
+    <rect width="230" height="34" rx="14" fill="#1b4d3e"/>
+    <rect y="20" width="230" height="14" fill="#1b4d3e"/>
+    <text x="115" y="22" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="700" fill="#ffffff">FRONTEND (SPA)</text>
+    <text x="18" y="62" font-family="-apple-system, sans-serif" font-size="12" font-weight="600" fill="#161614">• index.html / style.css / main.js</text>
+    <text x="18" y="88" font-family="-apple-system, sans-serif" font-size="12" fill="#5f5d56">• Responsive App / Tab / Laptop</text>
+    <text x="18" y="114" font-family="-apple-system, sans-serif" font-size="12" fill="#5f5d56">• Reels Swipe-Up Stream</text>
+    <text x="18" y="140" font-family="-apple-system, sans-serif" font-size="12" fill="#5f5d56">• Drag &amp; Drop + Reorder Media</text>
+    <text x="18" y="166" font-family="-apple-system, sans-serif" font-size="12" fill="#5f5d56">• Web Push + AI Chatbot FAB</text>
+  </g>
+
+  <!-- Arrow 1 -->
+  <path d="M278 197 L344 197" stroke="#1b4d3e" stroke-width="2.5" stroke-dasharray="6 4"/>
+  <polygon points="344,191 356,197 344,203" fill="#1b4d3e"/>
+  <text x="316" y="186" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="10" font-weight="700" fill="#1b4d3e">REST + JWT</text>
+
+  <!-- Backend API -->
+  <g transform="translate(362, 102)">
+    <rect width="360" height="190" rx="14" fill="#ffffff" stroke="#b85c38" stroke-width="2"/>
+    <rect width="360" height="34" rx="14" fill="#b85c38"/>
+    <rect y="20" width="360" height="14" fill="#b85c38"/>
+    <text x="180" y="22" text-anchor="middle" font-family="-apple-system, sans-serif" font-size="12" font-weight="700" fill="#ffffff">FASTAPI BACKEND (8 ROUTERS)</text>
+    <text x="18" y="64" font-family="ui-monospace, monospace" font-size="11.5" font-weight="600" fill="#161614">/auth          • OTP &amp; JWT</text>
+    <text x="18" y="88" font-family="ui-monospace, monospace" font-size="11.5" fill="#5f5d56">/blogs         • CRUD, Schedule, Slugs</text>
+    <text x="18" y="112" font-family="ui-monospace, monospace" font-size="11.5" fill="#5f5d56">/comments      • Threads &amp; @Mentions</text>
+    <text x="18" y="136" font-family="ui-monospace, monospace" font-size="11.5" fill="#5f5d56">/moderation    • Spam Filter Engine</text>
+    <text x="18" y="160" font-family="ui-monospace, monospace" font-size="11.5" fill="#5f5d56">/community     • Feed, Profiles, Likes</text>
+    <text x="204" y="64" font-family="ui-monospace, monospace" font-size="11.5" fill="#5f5d56">/messages • Mutual DMs</text>
+    <text x="204" y="88" font-family="ui-monospace, monospace" font-size="11.5" fill="#5f5d56">/chat     • AI Creator</text>
+    <text x="204" y="112" font-family="ui-monospace, monospace" font-size="11.5" fill="#5f5d56">/notifications</text>
+    <text x="204" y="136" font-family="ui-monospace, monospace" font-size="11.5" fill="#5f5d56">/newsletters</text>
+  </g>
+
+  <!-- Arrow 2 -->
+  <path d="M730 150 L794 150" stroke="#5f5d56" stroke-width="2"/>
+  <polygon points="794,144 806,150 794,156" fill="#5f5d56"/>
+  <path d="M730 242 L794 242" stroke="#5f5d56" stroke-width="2"/>
+  <polygon points="794,236 806,242 794,248" fill="#5f5d56"/>
+
+  <!-- Database -->
+  <g transform="translate(812, 102)">
+    <rect width="268" height="86" rx="14" fill="#ecf4f0" stroke="#1b4d3e" stroke-width="1.8"/>
+    <text x="20" y="30" font-family="-apple-system, sans-serif" font-size="12" font-weight="700" fill="#1b4d3e">SQLITE + SQLALCHEMY (14 TABLES)</text>
+    <text x="20" y="52" font-family="-apple-system, sans-serif" font-size="11" fill="#5f5d56">users, blogs, comments, follows, likes,</text>
+    <text x="20" y="69" font-family="-apple-system, sans-serif" font-size="11" fill="#5f5d56">bookmarks, DMs, alerts, newsletters…</text>
+  </g>
+
+  <!-- External Services -->
+  <g transform="translate(812, 206)">
+    <rect width="268" height="86" rx="14" fill="#fdf2ed" stroke="#b85c38" stroke-width="1.8"/>
+    <text x="20" y="30" font-family="-apple-system, sans-serif" font-size="12" font-weight="700" fill="#b85c38">INTEGRATIONS &amp; STORAGE</text>
+    <text x="20" y="52" font-family="-apple-system, sans-serif" font-size="11" fill="#5f5d56">• Gmail SMTP (OTP, Alerts, Newsletters)</text>
+    <text x="20" y="69" font-family="-apple-system, sans-serif" font-size="11" fill="#5f5d56">• Gemini 2.5 Flash • /uploads Static</text>
+  </g>
+</svg>
