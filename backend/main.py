@@ -76,6 +76,10 @@ def home():
 def about():
     return {
         "project": "Papertrail",
-        "description": "A blogging platform with comments, replies, moderation, spam filtering & community reader",
-        "backend": "FastAPI",
+        "tagline": "Editorial Writing Studio & Social Reading Platform",
+        "description": "Full-stack blogging & social reading app with Gmail OTP auth, AI blog creator, swipe-up Reels-style stream, mutual DMs, spam moderation, drag-and-drop media, scheduling, notifications, and newsletters.",
+        "backend": "FastAPI + SQLAlchemy (SQLite)",
+        "frontend": "Vanilla HTML5, CSS3 & JavaScript",
+        "license": "MIT",
+        "github": "https://github.com/rishiprannav1/papertrail",
     }
