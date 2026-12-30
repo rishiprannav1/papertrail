@@ -196,9 +196,12 @@ function renderSparkPrompt() {
 }
 
 function normalizeBlog(blog) {
+  const authorUsername = blog.author_username || (currentUser?.username || '');
   return {
     ...blog,
     id: String(blog.id),
+    slug: blog.slug || (authorUsername ? `${authorUsername}/${blog.id}` : String(blog.id)),
+    scheduled_at: blog.scheduled_at ? (blog.scheduled_at.endsWith('Z') ? blog.scheduled_at : `${blog.scheduled_at}Z`) : null,
     cover_image: blog.cover_image || '',
     images: Array.isArray(blog.images) ? blog.images : [],
     is_spam: Boolean(blog.is_spam),
@@ -305,6 +308,7 @@ async function checkSession() {
     showUserBar(user.username);
     updateSidebarAccount(user);
     await loadBlogs();
+    await checkHashSlugRoute();
   } catch (error) {
     console.error(error);
     openAuthModal();
@@ -996,6 +1000,7 @@ async function handleRescanSpam() {
     if (!res.ok) throw new Error('Scan failed');
     const summary = await res.json();
     await loadBlogs();
+    await checkHashSlugRoute();
     showToast(`Scan done: ${summary.blogs_flagged} stories, ${summary.comments_flagged} comments flagged.`);
   } catch (err) {
     console.error(err);
@@ -1267,11 +1272,13 @@ function showToast(message) {
 function updateStats() {
   const nonSpamBlogs = blogs.filter(b => !b.is_spam && b.moderation_status !== 'spam');
   const published = nonSpamBlogs.filter(b => b.status === 'published').length;
+  const scheduled = nonSpamBlogs.filter(b => b.status === 'scheduled').length;
   const spamBlogsCount = blogs.filter(b => b.is_spam || b.moderation_status === 'spam').length;
   $('allCount').textContent = nonSpamBlogs.length;
   $('totalStat').textContent = blogs.length;
   $('publishedStat').textContent = published;
-  $('draftStat').textContent = nonSpamBlogs.length - published;
+  $('draftStat').textContent = nonSpamBlogs.filter(b => b.status === 'draft').length;
+  if ($('scheduledCount')) $('scheduledCount').textContent = scheduled;
   if ($('bookmarkCount')) $('bookmarkCount').textContent = bookmarkedBlogs.length;
   if ($('likedCount')) $('likedCount').textContent = likedBlogs.length;
   if ($('notifCount')) $('notifCount').textContent = unreadNotifCount;
@@ -1295,6 +1302,7 @@ function visibleBlogs() {
     let viewMatch = true;
     if (currentView === 'published') viewMatch = blog.status === 'published';
     else if (currentView === 'drafts') viewMatch = blog.status === 'draft';
+    else if (currentView === 'scheduled') viewMatch = blog.status === 'scheduled';
     else if (currentView === 'spam') viewMatch = isBlogSpam;
 
     let spamMatch = true;
@@ -1465,10 +1473,12 @@ let activeShareBlog = null;
 
 function getShareTextAndUrl(blog) {
   const snippet = (blog.excerpt || blog.content || '').trim().slice(0, 140);
-  const url = `${window.location.origin}${window.location.pathname}#story-${blog.id}`;
+  const username = (blog.author_username || currentUser?.username || 'user').trim();
+  const slugPath = blog.slug || `${username}/${blog.id}`;
+  const url = `${window.location.origin}${window.location.pathname}#/${slugPath}`;
   const title = blog.title || 'Papertrail story';
   const text = snippet ? `“${title}” — ${snippet}` : `“${title}” on Papertrail`;
-  return { title, text, url };
+  return { title, text, url, slugPath };
 }
 
 function shareBlogToPlatform(blog, platform) {
@@ -1516,6 +1526,7 @@ function openShareModal(id) {
   activeShareBlog = blog;
   if ($('shareModalStoryTitle')) $('shareModalStoryTitle').textContent = blog.title;
   if ($('shareModalStoryExcerpt')) $('shareModalStoryExcerpt').textContent = (blog.excerpt || blog.content || '').slice(0, 140);
+  if ($('shareSlugUrl')) $('shareSlugUrl').textContent = getShareTextAndUrl(blog).url;
   $('shareModal')?.classList.remove('hidden');
   document.body.style.overflow = 'hidden';
 }
@@ -1561,7 +1572,7 @@ function renderStoryCard(blog) {
         <span class="category-tag" data-cat="${escapeHTML(blog.category)}">${escapeHTML(blog.category)}</span>
         ${modBadge}
       </div>
-      <span class="status-tag ${blog.status}">${blog.status === 'published' ? '● Published' : '○ Draft'}</span>
+      <span class="status-tag ${blog.status}">${blog.status === 'published' ? '● Published' : blog.status === 'scheduled' ? `◷ Scheduled` : '○ Draft'}</span>
     </div>
     ${authorLine}
     <h3>${escapeHTML(blog.title)}</h3>
@@ -1630,7 +1641,7 @@ function renderSocialFeed() {
 
         <div class="feed-post-tags">
           <span class="category-tag" data-cat="${escapeHTML(blog.category)}">${escapeHTML(blog.category)}</span>
-          <span class="status-tag ${blog.status}">${blog.status === 'published' ? '● Published' : '○ Draft'}</span>
+          <span class="status-tag ${blog.status}">${blog.status === 'published' ? '● Published' : blog.status === 'scheduled' ? `◷ Scheduled` : '○ Draft'}</span>
         </div>
 
         <div class="feed-post-body" data-open-feed-reader="${blog.id}">
@@ -2276,6 +2287,7 @@ function setView(view) {
     all: 'All stories',
     published: 'Published',
     drafts: 'Drafts',
+    scheduled: 'Scheduled',
     feed: 'Feed',
     community: 'Community reader',
     bookmarks: 'Bookmarks',
@@ -2334,24 +2346,58 @@ function closeLightbox() {
   $('lightboxImg')?.removeAttribute('src');
 }
 
+function formatDateTimeLocal(dateObj) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+}
+
+function toggleSchedulePicker() {
+  const isScheduled = $('blogStatus')?.value === 'scheduled';
+  $('schedulePickerWrap')?.classList.toggle('hidden', !isScheduled);
+  if (isScheduled && !$('blogScheduledAt')?.value) {
+    const inOneHour = new Date(Date.now() + 60 * 60 * 1000);
+    if ($('blogScheduledAt')) $('blogScheduledAt').value = formatDateTimeLocal(inOneHour);
+  }
+}
+
+async function checkHashSlugRoute() {
+  const hash = window.location.hash || '';
+  const match = hash.match(/^#\/([^/]+)\/(\d+)$/);
+  if (!match || !getToken()) return;
+  const [, username, blogId] = match;
+  try {
+    const res = await fetch(`${API_BASE}/slug/${encodeURIComponent(username)}/${blogId}`, {
+      headers: authHeaders(),
+    });
+    if (!res.ok) return;
+    const data = normalizeBlog(await res.json());
+    if (!findBlogById(data.id)) {
+      communityBlogs.push(data);
+    }
+    openReader(data.id);
+  } catch (err) {
+    console.error('Slug route error:', err);
+  }
+}
+
 function renderEditorImagesPreview() {
   const grid = $('blogImagesPreviewGrid');
   if (!grid) return;
   grid.classList.toggle('hidden', editorImages.length === 0);
+  $('imagesReorderHint')?.classList.toggle('hidden', editorImages.length < 2);
   grid.innerHTML = editorImages.map((url, idx) => `
-    <div class="upload-thumb-item">
+    <div class="upload-thumb-item" draggable="true" data-drag-idx="${idx}">
       <img src="${escapeHTML(url)}" alt="Uploaded photo ${idx + 1}">
       <button type="button" class="upload-thumb-remove" data-remove-editor-img="${idx}" aria-label="Remove photo">×</button>
     </div>
   `).join('');
 }
 
-async function handleBlogImagesUpload(event) {
-  const files = Array.from(event.target.files || []);
+async function uploadImageFilesList(filesArray) {
+  const files = Array.from(filesArray || []);
   if (!files.length) return;
   if (editorImages.length + files.length > 10) {
     showToast('You can add up to 10 photos per blog.');
-    event.target.value = '';
     return;
   }
 
@@ -2368,10 +2414,7 @@ async function handleBlogImagesUpload(event) {
     formData.append('files', file);
   }
 
-  if (!formData.has('files')) {
-    event.target.value = '';
-    return;
-  }
+  if (!formData.has('files')) return;
 
   try {
     showToast('Uploading photos…');
@@ -2395,9 +2438,12 @@ async function handleBlogImagesUpload(event) {
   } catch (err) {
     console.error(err);
     showToast(err.message || 'Could not upload photos.');
-  } finally {
-    event.target.value = '';
   }
+}
+
+async function handleBlogImagesUpload(event) {
+  await uploadImageFilesList(event.target.files);
+  event.target.value = '';
 }
 
 function setEditorCover(url = '') {
@@ -2464,6 +2510,10 @@ function openEditor(blog = null, prefill = null) {
   const prefs = getPrefs();
   $('blogCategory').value = blog?.category || prefill?.category || prefs.defaultCategory;
   $('blogStatus').value = blog?.status || prefs.defaultStatus;
+  if ($('blogScheduledAt')) {
+    $('blogScheduledAt').value = blog?.scheduled_at ? formatDateTimeLocal(new Date(blog.scheduled_at)) : '';
+  }
+  toggleSchedulePicker();
   $('blogExcerpt').value = blog?.excerpt || '';
   $('blogContent').value = blog?.content || '';
   setEditorCover(blog?.cover_image || '');
@@ -2485,10 +2535,17 @@ function closeEditor() {
 async function saveBlog(event) {
   event.preventDefault();
   const id = $('blogId').value;
+  const selectedStatus = $('blogStatus').value;
+  const schedInput = $('blogScheduledAt')?.value;
+  if (selectedStatus === 'scheduled' && !schedInput) {
+    showToast('Please choose a publish date & time to schedule this story.');
+    return;
+  }
   const payload = {
     title: $('blogTitle').value.trim(),
     category: $('blogCategory').value.trim() || 'General',
-    status: $('blogStatus').value,
+    status: selectedStatus,
+    scheduled_at: selectedStatus === 'scheduled' && schedInput ? new Date(schedInput).toISOString() : null,
     excerpt: $('blogExcerpt').value.trim(),
     content: $('blogContent').value.trim(),
     cover_image: ($('blogCoverImage')?.value || '').trim(),
@@ -2590,7 +2647,12 @@ function openReader(id) {
   const authorName = blog.author_username || currentUser?.username || 'author';
   if ($('readerAuthorAvatar')) $('readerAuthorAvatar').textContent = authorName[0].toUpperCase();
   if ($('readerAuthorName')) $('readerAuthorName').textContent = `@${authorName}`;
-  $('readerMeta').textContent = `${blog.status === 'published' ? 'Published' : 'Draft'} · Updated ${formatDate(blog.updatedAt)} · ${estimateReadTime(blog.content)}`;
+  const statusLabel = blog.status === 'published'
+    ? 'Published'
+    : blog.status === 'scheduled' && blog.scheduled_at
+      ? `Scheduled for ${new Date(blog.scheduled_at).toLocaleString()}`
+      : 'Draft';
+  $('readerMeta').textContent = `${statusLabel} · Updated ${formatDate(blog.updatedAt)} · ${estimateReadTime(blog.content)}`;
   $('readerExcerpt').textContent = blog.excerpt;
   $('readerExcerpt').classList.toggle('hidden', !blog.excerpt);
   $('readerContent').textContent = blog.content;
@@ -2871,6 +2933,120 @@ document.addEventListener('DOMContentLoaded', () => {
   $('closeModalBtn').addEventListener('click', closeEditor);
   $('cancelBtn').addEventListener('click', closeEditor);
   $('blogForm').addEventListener('submit', saveBlog);
+  $('blogStatus')?.addEventListener('change', toggleSchedulePicker);
+  document.querySelectorAll('.schedule-chip[data-schedule-hours]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const hrs = Number(btn.dataset.scheduleHours || 1);
+      const targetDate = new Date(Date.now() + hrs * 60 * 60 * 1000);
+      if ($('blogScheduledAt')) $('blogScheduledAt').value = formatDateTimeLocal(targetDate);
+      showToast(`Scheduled for +${hrs} hour${hrs === 1 ? '' : 's'}.`);
+    });
+  });
+
+  // Drag & Drop for Post Photos (drop files + click to browse + reorder thumbnails)
+  const dropzone = $('blogImagesDropzone');
+  if (dropzone) {
+    dropzone.addEventListener('click', () => $('blogImagesInput')?.click());
+    dropzone.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        $('blogImagesInput')?.click();
+      }
+    });
+    ['dragenter', 'dragover'].forEach(evt => {
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.add('drag-over');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.remove('drag-over');
+      });
+    });
+    dropzone.addEventListener('drop', e => {
+      if (e.dataTransfer?.files?.length) {
+        uploadImageFilesList(e.dataTransfer.files);
+      }
+    });
+  }
+
+  // Drag & Drop onto Cover Image zone
+  const coverZone = $('coverDropzone');
+  if (coverZone) {
+    ['dragenter', 'dragover'].forEach(evt => {
+      coverZone.addEventListener(evt, e => {
+        e.preventDefault();
+        coverZone.classList.add('drag-over');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      coverZone.addEventListener(evt, e => {
+        e.preventDefault();
+        coverZone.classList.remove('drag-over');
+      });
+    });
+    coverZone.addEventListener('drop', e => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) {
+        handleCoverUpload({ target: { files: [file], value: '' } });
+      }
+    });
+  }
+
+  // Drag-and-drop thumbnail reordering
+  let draggedThumbIdx = null;
+  $('blogImagesPreviewGrid')?.addEventListener('dragstart', e => {
+    const item = e.target.closest('[data-drag-idx]');
+    if (!item) return;
+    draggedThumbIdx = Number(item.dataset.dragIdx);
+    item.classList.add('dragging');
+  });
+  $('blogImagesPreviewGrid')?.addEventListener('dragend', e => {
+    const item = e.target.closest('[data-drag-idx]');
+    item?.classList.remove('dragging');
+    document.querySelectorAll('.upload-thumb-item.drag-target').forEach(el => el.classList.remove('drag-target'));
+  });
+  $('blogImagesPreviewGrid')?.addEventListener('dragover', e => {
+    e.preventDefault();
+    const item = e.target.closest('[data-drag-idx]');
+    document.querySelectorAll('.upload-thumb-item.drag-target').forEach(el => el.classList.remove('drag-target'));
+    if (item) item.classList.add('drag-target');
+  });
+  $('blogImagesPreviewGrid')?.addEventListener('drop', e => {
+    e.preventDefault();
+    const item = e.target.closest('[data-drag-idx]');
+    if (!item || draggedThumbIdx === null) return;
+    const dropIdx = Number(item.dataset.dragIdx);
+    if (dropIdx !== draggedThumbIdx) {
+      const [moved] = editorImages.splice(draggedThumbIdx, 1);
+      editorImages.splice(dropIdx, 0, moved);
+      renderEditorImagesPreview();
+      showToast('Photo order updated.');
+    }
+    draggedThumbIdx = null;
+  });
+
+  // Periodic auto-publish check every 60 seconds for scheduled posts
+  setInterval(async () => {
+    if (!getToken()) return;
+    try {
+      const res = await fetch(`${API_BASE}/publish-due`, { method: 'POST', headers: authHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.published_count > 0) {
+          showToast(`${data.published_count} scheduled stor${data.published_count === 1 ? 'y' : 'ies'} just went live!`);
+          await loadBlogs();
+        }
+      }
+    } catch {
+      // Silent background poll
+    }
+  }, 60000);
+
+  // Check shareable slug URL (#/username/blog_id)
+  window.addEventListener('hashchange', checkHashSlugRoute);
   $('defaultCoversRow')?.addEventListener('click', event => {
     const thumb = event.target.closest('button[data-cover-url]');
     if (!thumb) return;

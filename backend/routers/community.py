@@ -92,6 +92,8 @@ def enrich_blogs(db: Session, blogs: List[Blog], current_user: User) -> List[Blo
     results = []
     for b in blogs:
         owner = owners.get(b.owner_id)
+        owner_username = owner.username if owner else ""
+        computed_slug = b.slug or (f"{owner_username}/{b.id}" if owner_username else str(b.id))
         results.append(
             BlogResponse(
                 id=b.id,
@@ -100,6 +102,8 @@ def enrich_blogs(db: Session, blogs: List[Blog], current_user: User) -> List[Blo
                 excerpt=b.excerpt or "",
                 category=b.category or "General",
                 status=b.status or "draft",
+                slug=computed_slug,
+                scheduled_at=b.scheduled_at,
                 cover_image=b.cover_image or "",
                 images=_parse_images(b.images),
                 is_spam=bool(b.is_spam),
@@ -203,6 +207,10 @@ def get_community_feed(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Ensure due scheduled blogs publish before listing community feed
+    from routers.blogs import publish_due_blogs
+    publish_due_blogs(db)
+
     query = db.query(Blog).filter(
         Blog.is_spam.is_(False),
         Blog.moderation_status.notin_(["spam", "hidden"]),

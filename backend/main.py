@@ -24,6 +24,8 @@ def ensure_columns(table_name: str, migrations: list) -> None:
 
 
 ensure_columns("blogs", [
+    ("slug", "VARCHAR(255) DEFAULT ''"),
+    ("scheduled_at", "DATETIME NULL"),
     ("cover_image", "TEXT DEFAULT ''"),
     ("images", "TEXT DEFAULT '[]'"),
     ("is_spam", "BOOLEAN NOT NULL DEFAULT 0"),

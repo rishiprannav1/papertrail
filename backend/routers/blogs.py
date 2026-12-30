@@ -1,4 +1,5 @@
 import json
+import re
 import uuid
 from pathlib import Path
 from datetime import datetime
@@ -122,7 +123,54 @@ async def upload_blog_images(
     return {"urls": urls}
 
 
-# 1. Create a blog (assigned to the logged-in user, with automatic spam scoring)
+def _to_naive_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    if dt.tzinfo is not None:
+        return dt.replace(tzinfo=None)
+    return dt
+
+
+def build_blog_slug(username: str, blog_id: int) -> str:
+    clean_user = re.sub(r"[^a-zA-Z0-9_-]+", "", (username or "user").strip().lower()) or "user"
+    return f"{clean_user}/{blog_id}"
+
+
+def publish_due_blogs(db: Session) -> int:
+    """Auto-publish any scheduled blogs whose scheduled_at time has arrived."""
+    now = datetime.utcnow()
+    due = (
+        db.query(Blog)
+        .filter(
+            Blog.status == "scheduled",
+            Blog.scheduled_at.isnot(None),
+            Blog.scheduled_at <= now,
+        )
+        .all()
+    )
+    if not due:
+        return 0
+    for blog in due:
+        blog.status = "published"
+        blog.scheduled_at = None
+        blog.updated_at = now
+    db.commit()
+    for blog in due:
+        dispatch_article_alerts(db, blog)
+    return len(due)
+
+
+# 0c. Manually trigger publishing any due scheduled posts
+@router.post("/publish-due")
+def trigger_publish_due(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    count = publish_due_blogs(db)
+    return {"published_count": count}
+
+
+# 1. Create a blog (assigned to the logged-in user, with automatic spam scoring & slug)
 @router.post("/", response_model=BlogResponse, status_code=http_status.HTTP_201_CREATED)
 def create_blog(
     blog: BlogCreate,
@@ -135,12 +183,23 @@ def create_blog(
         content=blog.content,
         owner_id=current_user.id,
     )
+    scheduled_dt = _to_naive_utc(blog.scheduled_at)
+    status_val = (blog.status or "draft").strip().lower()
+    if status_val == "scheduled" and not scheduled_dt:
+        raise HTTPException(status_code=400, detail="Please choose a date & time to schedule this story.")
+    if status_val == "scheduled" and scheduled_dt <= datetime.utcnow():
+        status_val = "published"
+        scheduled_dt = None
+    elif status_val != "scheduled":
+        scheduled_dt = None
+
     new_blog = Blog(
         title=blog.title,
         content=blog.content,
         excerpt=blog.excerpt or "",
         category=blog.category or "General",
-        status=blog.status or "draft",
+        status=status_val,
+        scheduled_at=scheduled_dt,
         cover_image=(blog.cover_image or "").strip(),
         images=json.dumps([u.strip() for u in (blog.images or []) if u and u.strip()]),
         is_spam=spam_result["is_spam"],
@@ -152,12 +211,15 @@ def create_blog(
     db.add(new_blog)
     db.commit()
     db.refresh(new_blog)
+    new_blog.slug = build_blog_slug(current_user.username, new_blog.id)
+    db.commit()
+    db.refresh(new_blog)
     if new_blog.status == "published":
         dispatch_article_alerts(db, new_blog)
     return enrich_blogs(db, [new_blog], current_user)[0]
 
 
-# 2. Get all blogs belonging to the logged-in user (with optional spam/moderation filters)
+# 2. Get all blogs belonging to the logged-in user (auto-publishes due scheduled posts first)
 @router.get("/", response_model=List[BlogResponse])
 def get_blogs(
     status: Optional[str] = None,
@@ -168,6 +230,7 @@ def get_blogs(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    publish_due_blogs(db)
     query = db.query(Blog).filter(Blog.owner_id == current_user.id)
 
     if status:
@@ -208,7 +271,28 @@ def get_blog(
     return enrich_blogs(db, [blog], current_user)[0]
 
 
-# 4. Update a blog (re-runs spam check)
+# 3b. Get a blog by shareable slug (<username>/<blog_id>)
+@router.get("/slug/{username}/{blog_id}", response_model=BlogResponse)
+def get_blog_by_slug(
+    username: str,
+    blog_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    publish_due_blogs(db)
+    owner = db.query(User).filter(User.username == username).first()
+    if not owner:
+        raise HTTPException(status_code=404, detail="Author not found")
+    blog = db.query(Blog).filter(Blog.id == blog_id, Blog.owner_id == owner.id).first()
+    if not blog:
+        raise HTTPException(status_code=404, detail="Blog not found")
+    is_visible = not blog.is_spam and blog.moderation_status not in ("spam", "hidden")
+    if not is_visible and blog.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="This story is not available")
+    return enrich_blogs(db, [blog], current_user)[0]
+
+
+# 4. Update a blog (re-runs spam check & updates scheduling)
 @router.put("/{blog_id}", response_model=BlogResponse)
 def update_blog(
     blog_id: int,
@@ -226,8 +310,22 @@ def update_blog(
     update_fields = updated_data.model_dump(exclude_unset=True)
     if "images" in update_fields and update_fields["images"] is not None:
         update_fields["images"] = json.dumps([u.strip() for u in update_fields["images"] if u and u.strip()])
+    if "scheduled_at" in update_fields:
+        update_fields["scheduled_at"] = _to_naive_utc(update_fields["scheduled_at"])
     for key, value in update_fields.items():
         setattr(blog, key, value)
+
+    if blog.status == "scheduled":
+        if not blog.scheduled_at:
+            raise HTTPException(status_code=400, detail="Please choose a date & time to schedule this story.")
+        if blog.scheduled_at <= datetime.utcnow():
+            blog.status = "published"
+            blog.scheduled_at = None
+    else:
+        blog.scheduled_at = None
+
+    if not blog.slug:
+        blog.slug = build_blog_slug(current_user.username, blog.id)
 
     if "title" in update_fields or "content" in update_fields:
         spam_result = check_blog_spam(

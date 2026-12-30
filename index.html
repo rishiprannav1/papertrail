@@ -46,6 +46,10 @@
         <button class="nav-item" data-view="drafts">
           <span class="nav-text">Drafts</span>
         </button>
+        <button class="nav-item" data-view="scheduled">
+          <span class="nav-text">Scheduled</span>
+          <span class="nav-badge badge-warn" id="scheduledCount">0</span>
+        </button>
         <p class="nav-label" style="margin-top:14px;">COMMUNITY</p>
         <button class="nav-item" data-view="feed">
           <span class="nav-text">Feed</span>
@@ -546,17 +550,32 @@
             <label class="field-label" for="blogStatus">Status</label>
             <select id="blogStatus">
               <option value="draft">Draft</option>
+              <option value="scheduled">Schedule later</option>
               <option value="published">Published</option>
             </select>
           </div>
         </div>
 
+        <div class="schedule-picker-wrap hidden" id="schedulePickerWrap">
+          <div class="schedule-picker-head">
+            <label class="field-label" for="blogScheduledAt" style="margin-bottom:0;">Schedule publish time</label>
+            <div class="schedule-quick-row">
+              <button type="button" class="schedule-chip" data-schedule-hours="1">+1 hr</button>
+              <button type="button" class="schedule-chip" data-schedule-hours="3">+3 hrs</button>
+              <button type="button" class="schedule-chip" data-schedule-hours="6">+6 hrs</button>
+              <button type="button" class="schedule-chip" data-schedule-hours="24">+24 hrs</button>
+            </div>
+          </div>
+          <input class="title-input" type="datetime-local" id="blogScheduledAt">
+          <p class="schedule-hint">Your story will auto-publish when this time arrives.</p>
+        </div>
+
         <label class="field-label" for="blogExcerpt">Short subtitle <span class="optional">(optional)</span></label>
         <textarea id="blogExcerpt" class="excerpt-input" rows="2" maxlength="180" placeholder="A one-line hook that draws readers in..."></textarea>
 
-        <div class="cover-picker-section">
+        <div class="cover-picker-section" id="coverDropzone">
           <div class="cover-picker-head">
-            <label class="field-label" style="margin-bottom:0;">Cover image <span class="optional">(optional)</span></label>
+            <label class="field-label" style="margin-bottom:0;">Cover image <span class="optional">(optional — drag &amp; drop or pick)</span></label>
             <div class="cover-picker-actions">
               <label class="secondary-btn cover-upload-btn" for="coverUploadInput">↑ Upload from laptop</label>
               <input type="file" id="coverUploadInput" accept="image/*" class="hidden">
@@ -592,7 +611,13 @@
             <label class="secondary-btn cover-upload-btn" for="blogImagesInput">＋ Add photos</label>
             <input type="file" id="blogImagesInput" accept="image/*" multiple class="hidden">
           </div>
+          <div class="image-dropzone" id="blogImagesDropzone" role="button" tabindex="0" aria-label="Drag and drop images here or click to upload">
+            <span class="dropzone-icon">⬆</span>
+            <strong>Drag &amp; drop images here</strong>
+            <span>or click to browse from your laptop (JPG, PNG, WebP, GIF, SVG · max 5 MB each)</span>
+          </div>
           <div class="blog-images-preview-grid hidden" id="blogImagesPreviewGrid"></div>
+          <p class="dropzone-reorder-hint hidden" id="imagesReorderHint">Tip: Drag thumbnails to reorder how photos appear in your blog.</p>
         </div>
 
         <div class="editor-footer">
@@ -945,6 +970,10 @@
       </div>
       <p class="share-modal-story" id="shareModalStoryTitle"></p>
       <p class="share-modal-sub" id="shareModalStoryExcerpt"></p>
+      <div class="share-slug-preview" id="shareSlugPreviewWrap">
+        <span class="share-slug-label">LINK</span>
+        <code id="shareSlugUrl"></code>
+      </div>
       <div class="share-grid" id="shareModalGrid">
         <button type="button" class="share-tile whatsapp" data-share-platform="whatsapp">
           <span class="share-tile-icon whatsapp" aria-hidden="true">

@@ -71,6 +71,7 @@ class BlogCreate(BaseModel):
     excerpt: Optional[str] = ""
     category: Optional[str] = "General"
     status: Optional[str] = "draft"
+    scheduled_at: Optional[datetime] = None
     cover_image: Optional[str] = ""
     images: Optional[List[str]] = []
 
@@ -81,6 +82,7 @@ class BlogUpdate(BaseModel):
     excerpt: Optional[str] = None
     category: Optional[str] = None
     status: Optional[str] = None
+    scheduled_at: Optional[datetime] = None
     cover_image: Optional[str] = None
     images: Optional[List[str]] = None
 
@@ -92,6 +94,8 @@ class BlogResponse(BaseModel):
     excerpt: Optional[str] = ""
     category: Optional[str] = "General"
     status: Optional[str] = "draft"
+    slug: str = ""
+    scheduled_at: Optional[datetime] = None
     cover_image: Optional[str] = ""
     images: List[str] = []
     is_spam: bool = False

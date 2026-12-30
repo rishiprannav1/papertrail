@@ -43,6 +43,8 @@ class Blog(Base):
     excerpt = Column(String(500), default="")
     category = Column(String(100), default="General")
     status = Column(String(20), default="draft")
+    slug = Column(String(255), default="", index=True)
+    scheduled_at = Column(DateTime, nullable=True)
     cover_image = Column(Text, default="")
     images = Column(Text, default="[]")
     is_spam = Column(Boolean, default=False, nullable=False)
