@@ -52,6 +52,7 @@ let isSendingDm = false;
 let lastLikedBlogId = null;
 let streamOrderedIds = [];
 let streamStartBlogId = null;
+const translationCache = new Map();
 
 
 function getPrefs() {
@@ -937,6 +938,56 @@ async function openLikesModal(blogId) {
   }
 }
 
+function openReportBlogModal(blogId) {
+  if (!blogId) return;
+  $('reportBlogForm')?.reset();
+  if ($('reportBlogId')) $('reportBlogId').value = String(blogId);
+  $('reportBlogModal')?.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeReportBlogModal() {
+  $('reportBlogModal')?.classList.add('hidden');
+  if ($('readerModal')?.classList.contains('hidden') && currentView !== 'stream') {
+    document.body.style.overflow = '';
+  }
+}
+
+async function handleReportBlogSubmit(event) {
+  event.preventDefault();
+  const blogId = $('reportBlogId')?.value;
+  if (!blogId) return;
+  const reason = $('reportBlogReason')?.value || 'Spam / unwanted content';
+  const details = $('reportBlogDetails')?.value.trim() || '';
+  try {
+    const res = await fetch(`${API_BASE}/${blogId}/report`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ reason, details }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || 'Could not submit report');
+    }
+    const data = await res.json();
+    closeReportBlogModal();
+    if (data.hidden_from_feed) {
+      showToast(`AI flagged this blog as spam/abusive (${data.provider}) and hid it from the Feed!`);
+      communityBlogs = communityBlogs.filter(b => b.id !== String(blogId));
+      closeReader();
+      if (currentView === 'stream') setView('feed');
+      render();
+    } else if (data.ai_triggered) {
+      showToast(`Report recorded (${data.report_count}). AI review verdict: ${data.verdict}.`);
+    } else {
+      showToast(`Report submitted (${data.report_count}). Multiple reports trigger automatic AI review.`);
+    }
+    await loadModerationQueue();
+  } catch (err) {
+    showToast(err.message || 'Could not submit report.');
+  }
+}
+
 function closeLikesModal() {
   $('likesModal')?.classList.add('hidden');
   if ($('readerModal')?.classList.contains('hidden') && $('profileModal')?.classList.contains('hidden') && currentView !== 'stream') {
@@ -1662,7 +1713,7 @@ function renderStoryCard(blog) {
     <p class="excerpt">${escapeHTML(blog.excerpt || blog.content.slice(0, 150))}</p>
     ${spamNote}
     <div class="card-engage-row">
-      <span class="card-date">${formatDate(blog.updatedAt)} · ${estimateReadTime(blog.content)} · <span class="card-comment-count">💬 ${blog.comment_count || 0}</span>${photoBadge}</span>
+      <span class="card-date">${formatDate(blog.createdAt)} · <span class="card-comment-count">💬 ${blog.comment_count || 0}</span>${photoBadge}</span>
       <div class="card-mini-engage">
         <button type="button" class="engage-btn ${blog.is_liked ? 'active-like' : ''}" data-action="like-blog" data-id="${blog.id}" title="Like">
           <span>${blog.is_liked ? '♥' : '♡'}</span> <span>${blog.likes_count || 0}</span>
@@ -1768,7 +1819,7 @@ function renderStoryStream() {
                   <span class="feed-avatar">${escapeHTML(initial)}</span>
                   <div class="feed-author-meta">
                     <span class="feed-author-name">${escapeHTML(displayName)}</span>
-                    <span class="feed-author-sub">@${escapeHTML(username)} · ${formatDate(blog.updatedAt)} · ${estimateReadTime(blog.content)}</span>
+                    <span class="feed-author-sub">@${escapeHTML(username)} · ${formatDate(blog.createdAt)}</span>
                   </div>
                 </div>
                 ${isOwner ? '' : `
@@ -1805,6 +1856,7 @@ function renderStoryStream() {
             <button type="button" class="feed-action-btn" data-feed-share="${blog.id}">
               <span>↗</span><span>Share</span>
             </button>
+            ${isOwner ? '' : `<button type="button" class="feed-action-btn" data-report-blog="${blog.id}" title="Report spam or abuse"><span>⚑</span></button>`}
           </div>
         </article>
       </div>
@@ -1830,14 +1882,13 @@ function renderFeedCardHtml(blog) {
     <article class="yt-feed-card" data-feed-post="${blog.id}">
       <div class="yt-thumb" data-open-feed-reader="${blog.id}">
         ${thumbHtml}
-        <span class="yt-thumb-badge">${escapeHTML(estimateReadTime(blog.content))}</span>
       </div>
       <div class="yt-card-body">
         <span class="comment-avatar" data-open-profile="${escapeHTML(username)}" style="cursor:pointer;flex-shrink:0;">${escapeHTML(initial)}</span>
         <div class="yt-card-meta">
           <h3 class="yt-card-title" data-open-feed-reader="${blog.id}">${escapeHTML(blog.title)}</h3>
           <span class="yt-card-author" data-open-profile="${escapeHTML(username)}">@${escapeHTML(username)}</span>
-          <span class="yt-card-sub">${escapeHTML(blog.category)} · ${formatDate(blog.updatedAt)}${blog.images?.length ? ` · 📷 ${blog.images.length}` : ''}</span>
+          <span class="yt-card-sub">${escapeHTML(blog.category)} · ${formatDate(blog.createdAt)}${blog.images?.length ? ` · 📷 ${blog.images.length}` : ''}</span>
         </div>
       </div>
       <div class="yt-card-actions">
@@ -2262,6 +2313,81 @@ async function handleSendDm(event) {
     isSendingDm = false;
     if (sendBtn) sendBtn.disabled = false;
     input?.focus();
+  }
+}
+
+let globalSearchTimer = null;
+
+async function runGlobalSearch(rawQuery) {
+  const dropdown = $('globalSearchDropdown');
+  if (!dropdown) return;
+  const q = (rawQuery || '').trim();
+  if (!q) {
+    dropdown.classList.add('hidden');
+    dropdown.innerHTML = '';
+    return;
+  }
+  if (!getToken()) {
+    dropdown.classList.add('hidden');
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_ROOT}/community/search?q=${encodeURIComponent(q)}`, {
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error('Search failed');
+    const data = await res.json();
+    const users = data.users || [];
+    const foundBlogs = (data.blogs || []).map(normalizeBlog);
+
+    // Keep matched blogs findable when opened
+    foundBlogs.forEach(fb => {
+      if (!findBlogById(fb.id)) communityBlogs.push(fb);
+    });
+
+    if (!users.length && !foundBlogs.length) {
+      dropdown.innerHTML = `<div class="gsearch-empty">No users or blogs found for “${escapeHTML(q)}”.</div>`;
+      dropdown.classList.remove('hidden');
+      return;
+    }
+
+    const parts = [];
+    if (users.length) {
+      parts.push(`<div class="gsearch-group-label">USERS</div>`);
+      parts.push(...users.map(u => `
+        <button type="button" class="gsearch-item" data-gsearch-user="${escapeHTML(u.username)}">
+          <span class="comment-avatar" style="width:30px;height:30px;font-size:12px;">${escapeHTML((u.display_name || u.username || '?')[0].toUpperCase())}</span>
+          <div class="gsearch-item-meta">
+            <strong>${escapeHTML(u.display_name || u.username)}</strong>
+            <span>@${escapeHTML(u.username)} · ${u.followers_count} followers</span>
+          </div>
+          ${u.is_mutual ? `<span class="spam-badge approved">Mutual</span>` : ''}
+        </button>
+      `));
+    }
+    if (foundBlogs.length) {
+      parts.push(`<div class="gsearch-group-label">BLOGS</div>`);
+      parts.push(...foundBlogs.map(b => {
+        const thumb = b.cover_image || (b.images && b.images[0]) || '';
+        const thumbEl = thumb
+          ? `<img class="gsearch-blog-thumb" src="${escapeHTML(thumb)}" alt="">`
+          : `<span class="comment-avatar" style="width:44px;height:30px;border-radius:6px;font-size:11px;">${escapeHTML((b.category || 'B')[0].toUpperCase())}</span>`;
+        return `
+          <button type="button" class="gsearch-item" data-gsearch-blog="${b.id}">
+            ${thumbEl}
+            <div class="gsearch-item-meta">
+              <strong>${escapeHTML(b.title)}</strong>
+              <span>@${escapeHTML(b.author_username)} · ${escapeHTML(b.category)}</span>
+            </div>
+          </button>
+        `;
+      }));
+    }
+    dropdown.innerHTML = parts.join('');
+    dropdown.classList.remove('hidden');
+  } catch (err) {
+    console.error(err);
   }
 }
 
@@ -3308,6 +3434,84 @@ async function saveBlog(event) {
   }
 }
 
+async function requestBlogTranslation(blog, targetLang) {
+  const key = `${blog.id}:${targetLang}`;
+  if (translationCache.has(key)) return translationCache.get(key);
+
+  const res = await fetch(`${API_BASE}/translate`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      title: blog.title || '',
+      excerpt: blog.excerpt || '',
+      content: blog.content || '',
+      target_lang: targetLang,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Translation failed');
+  }
+  const data = await res.json();
+  translationCache.set(key, data);
+  return data;
+}
+
+async function handleReaderTranslate(targetLang) {
+  if (!activeReaderBlog) return;
+  if (!targetLang) {
+    $('readerTitle').textContent = activeReaderBlog.title;
+    $('readerExcerpt').textContent = activeReaderBlog.excerpt || '';
+    $('readerExcerpt').classList.toggle('hidden', !activeReaderBlog.excerpt);
+    $('readerContent').textContent = activeReaderBlog.content || '';
+    return;
+  }
+  try {
+    showToast('Translating story…');
+    const tr = await requestBlogTranslation(activeReaderBlog, targetLang);
+    $('readerTitle').textContent = tr.title || activeReaderBlog.title;
+    $('readerExcerpt').textContent = tr.excerpt || '';
+    $('readerExcerpt').classList.toggle('hidden', !tr.excerpt);
+    $('readerContent').textContent = tr.content || activeReaderBlog.content;
+    showToast(`Translated to ${tr.language_name}!`);
+  } catch (err) {
+    showToast(err.message || 'Could not translate story.');
+  }
+}
+
+async function handleStreamTranslate(targetLang) {
+  const listEl = $('storyStreamList');
+  if (!listEl || !streamOrderedIds.length) return;
+  const h = listEl.clientHeight || 1;
+  const idx = Math.min(streamOrderedIds.length - 1, Math.max(0, Math.round(listEl.scrollTop / h)));
+  const blog = findBlogById(streamOrderedIds[idx]);
+  if (!blog) return;
+  const article = listEl.querySelector(`.stream-story-article[data-stream-id="${blog.id}"]`);
+  if (!article) return;
+
+  const titleEl = article.querySelector('.stream-story-title');
+  const excerptEl = article.querySelector('.stream-story-excerpt');
+  const contentEl = article.querySelector('.stream-story-content');
+
+  if (!targetLang) {
+    if (titleEl) titleEl.textContent = blog.title;
+    if (excerptEl) excerptEl.textContent = blog.excerpt || '';
+    if (contentEl) contentEl.textContent = blog.content || '';
+    return;
+  }
+
+  try {
+    showToast('Translating story…');
+    const tr = await requestBlogTranslation(blog, targetLang);
+    if (titleEl) titleEl.textContent = tr.title || blog.title;
+    if (excerptEl) excerptEl.textContent = tr.excerpt || '';
+    if (contentEl) contentEl.textContent = tr.content || blog.content;
+    showToast(`Translated to ${tr.language_name}!`);
+  } catch (err) {
+    showToast(err.message || 'Could not translate story.');
+  }
+}
+
 function updateReaderEngagement() {
   if (!activeReaderBlog) return;
   const isOwner = currentUser && Number(activeReaderBlog.owner_id) === Number(currentUser.id);
@@ -3340,6 +3544,7 @@ function updateReaderEngagement() {
     subBtn.classList.toggle('approve', Boolean(activeReaderBlog.is_subscribed_to_author));
     subBtn.textContent = activeReaderBlog.is_subscribed_to_author ? 'Subscribed ✓' : 'Subscribe';
   }
+  $('readerReportBtn')?.classList.toggle('hidden', Boolean(isOwner));
   $('readerOwnerActions')?.classList.toggle('hidden', !isOwner);
 }
 
@@ -3366,10 +3571,11 @@ function openReader(id) {
     : blog.status === 'scheduled' && blog.scheduled_at
       ? `Scheduled for ${new Date(blog.scheduled_at).toLocaleString()}`
       : 'Draft';
-  $('readerMeta').textContent = `${statusLabel} · Updated ${formatDate(blog.updatedAt)} · ${estimateReadTime(blog.content)}`;
+  $('readerMeta').textContent = `${statusLabel} · Posted ${formatDate(blog.createdAt)}`;
   $('readerExcerpt').textContent = blog.excerpt;
   $('readerExcerpt').classList.toggle('hidden', !blog.excerpt);
   $('readerContent').textContent = blog.content;
+  if ($('readerTranslateSelect')) $('readerTranslateSelect').value = '';
   if ($('readerGallery')) {
     const html = renderPhotoGallery(blog.images || []);
     $('readerGallery').innerHTML = html;
@@ -3424,7 +3630,7 @@ async function deleteBlog(id) {
 function updateWordCount() {
   const text = $('blogContent').value.trim();
   const words = text.split(/\s+/).filter(Boolean).length;
-  $('wordCount').textContent = `${words} ${words === 1 ? 'word' : 'words'} · ${estimateReadTime(text)}`;
+  $('wordCount').textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -3448,6 +3654,42 @@ document.addEventListener('DOMContentLoaded', () => {
     const btn = event.target.closest('button[data-mob-view]');
     if (!btn) return;
     setView(btn.dataset.mobView);
+  });
+
+  // Global topbar search (users & blogs + ⌘K shortcut)
+  $('globalSearchInput')?.addEventListener('input', event => {
+    clearTimeout(globalSearchTimer);
+    const val = event.target.value;
+    globalSearchTimer = setTimeout(() => runGlobalSearch(val), 180);
+  });
+  $('globalSearchInput')?.addEventListener('focus', event => {
+    if (event.target.value.trim()) runGlobalSearch(event.target.value);
+  });
+  $('globalSearchDropdown')?.addEventListener('mousedown', event => {
+    const userBtn = event.target.closest('[data-gsearch-user]');
+    if (userBtn) {
+      event.preventDefault();
+      $('globalSearchDropdown')?.classList.add('hidden');
+      openAuthorProfileModal(userBtn.dataset.gsearchUser);
+      return;
+    }
+    const blogBtn = event.target.closest('[data-gsearch-blog]');
+    if (blogBtn) {
+      event.preventDefault();
+      $('globalSearchDropdown')?.classList.add('hidden');
+      openStoryStream(blogBtn.dataset.gsearchBlog);
+    }
+  });
+  document.addEventListener('click', event => {
+    if (!event.target.closest('#globalSearchWrap')) {
+      $('globalSearchDropdown')?.classList.add('hidden');
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      $('globalSearchInput')?.focus();
+    }
   });
 
   // Members directory, Direct Messages & @Mention events
@@ -3872,6 +4114,15 @@ document.addEventListener('DOMContentLoaded', () => {
   $('readerEditBtn').addEventListener('click', () => editBlog(activeReaderId));
   $('readerDeleteBtn').addEventListener('click', () => deleteBlog(activeReaderId));
   $('readerLikeBtn')?.addEventListener('click', () => activeReaderId && toggleLikeBlog(activeReaderId));
+  $('readerReportBtn')?.addEventListener('click', () => activeReaderId && openReportBlogModal(activeReaderId));
+  $('closeReportBlogModalBtn')?.addEventListener('click', closeReportBlogModal);
+  $('cancelReportBlogBtn')?.addEventListener('click', closeReportBlogModal);
+  $('reportBlogForm')?.addEventListener('submit', handleReportBlogSubmit);
+  $('reportBlogModal')?.addEventListener('click', event => {
+    if (event.target === $('reportBlogModal')) closeReportBlogModal();
+  });
+  $('readerTranslateSelect')?.addEventListener('change', event => handleReaderTranslate(event.target.value));
+  $('streamTranslateSelect')?.addEventListener('change', event => handleStreamTranslate(event.target.value));
   $('readerLikedByBtn')?.addEventListener('click', () => activeReaderId && openLikesModal(activeReaderId));
   $('closeLikesModalBtn')?.addEventListener('click', closeLikesModal);
   $('likesModal')?.addEventListener('click', event => {
@@ -4165,6 +4416,7 @@ document.addEventListener('DOMContentLoaded', () => {
       closeProfileModal();
       closeConnectionsModal();
       closeLikesModal();
+      closeReportBlogModal();
       closeShareModal();
       closeLightbox();
       closeMobileDrawer();
@@ -4221,6 +4473,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const bmBtn = event.target.closest('[data-feed-bookmark]');
     if (bmBtn) {
       toggleBookmarkBlog(bmBtn.dataset.feedBookmark);
+      return;
+    }
+    const reportBlogBtn = event.target.closest('[data-report-blog]');
+    if (reportBlogBtn) {
+      openReportBlogModal(reportBlogBtn.dataset.reportBlog);
       return;
     }
     const shareBtn = event.target.closest('[data-feed-share]');

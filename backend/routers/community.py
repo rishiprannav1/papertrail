@@ -110,6 +110,7 @@ def enrich_blogs(db: Session, blogs: List[Blog], current_user: User) -> List[Blo
                 spam_score=int(b.spam_score or 0),
                 spam_reason=b.spam_reason or "",
                 moderation_status=b.moderation_status or "approved",
+                report_count=int(getattr(b, "report_count", 0) or 0),
                 comment_count=comment_counts.get(b.id, 0),
                 likes_count=like_counts.get(b.id, 0),
                 is_liked=b.id in liked_ids,
@@ -221,6 +222,8 @@ def get_community_feed(
     publish_due_blogs(db)
 
     query = db.query(Blog).filter(
+        Blog.status == "published",
+        Blog.owner_id != current_user.id,
         Blog.is_spam.is_(False),
         Blog.moderation_status.notin_(["spam", "hidden"]),
     )
@@ -247,6 +250,61 @@ def get_community_feed(
         )
     blogs = query.order_by(Blog.updated_at.desc()).all()
     return enrich_blogs(db, blogs, current_user)
+
+
+# 1b. Global Search across users & blogs
+@router.get("/search")
+def global_search(
+    q: str = "",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    term = (q or "").strip()
+    if not term:
+        return {"users": [], "blogs": []}
+
+    pat = f"%{term}%"
+    matched_users = (
+        db.query(User)
+        .filter(
+            or_(
+                User.username.ilike(pat),
+                User.display_name.ilike(pat),
+                User.bio.ilike(pat),
+            )
+        )
+        .order_by(User.username.asc())
+        .limit(6)
+        .all()
+    )
+
+    matched_blogs = (
+        db.query(Blog)
+        .filter(
+            or_(
+                Blog.owner_id == current_user.id,
+                (
+                    (Blog.status == "published")
+                    & (Blog.is_spam.is_(False))
+                    & (Blog.moderation_status.notin_(["spam", "hidden"]))
+                ),
+            ),
+            or_(
+                Blog.title.ilike(pat),
+                Blog.excerpt.ilike(pat),
+                Blog.content.ilike(pat),
+                Blog.category.ilike(pat),
+            ),
+        )
+        .order_by(Blog.created_at.desc())
+        .limit(8)
+        .all()
+    )
+
+    return {
+        "users": [_build_public_profile(db, u, current_user) for u in matched_users],
+        "blogs": enrich_blogs(db, matched_blogs, current_user),
+    }
 
 
 # 2. Bookmarked stories

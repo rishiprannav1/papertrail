@@ -51,6 +51,7 @@ class Blog(Base):
     spam_score = Column(Integer, default=0, nullable=False)
     spam_reason = Column(String(255), default="")
     moderation_status = Column(String(20), default="approved", nullable=False)
+    report_count = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -232,4 +233,18 @@ class DirectMessage(Base):
     receiver_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     content = Column(Text, nullable=False)
     is_read = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class BlogReport(Base):
+    __tablename__ = "blog_reports"
+    __table_args__ = (
+        UniqueConstraint("blog_id", "reporter_id", name="uq_blog_report_pair"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    blog_id = Column(Integer, ForeignKey("blogs.id"), nullable=False, index=True)
+    reporter_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    reason = Column(String(120), default="Spam / unwanted content", nullable=False)
+    details = Column(String(400), default="")
     created_at = Column(DateTime, default=datetime.utcnow)

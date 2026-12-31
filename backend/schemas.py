@@ -103,6 +103,7 @@ class BlogResponse(BaseModel):
     spam_score: int = 0
     spam_reason: Optional[str] = ""
     moderation_status: str = "approved"
+    report_count: int = 0
     comment_count: int = 0
     likes_count: int = 0
     is_liked: bool = False
@@ -125,6 +126,11 @@ class ProfileDetailResponse(BaseModel):
 
 class BlogModerateRequest(BaseModel):
     moderation_status: str  # "approved" | "pending" | "spam" | "hidden"
+
+
+class BlogReportRequest(BaseModel):
+    reason: str = "Spam / unwanted content"
+    details: Optional[str] = ""
 
 
 # --- Comment Schemas ---

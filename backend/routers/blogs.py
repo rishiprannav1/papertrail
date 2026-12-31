@@ -1,7 +1,14 @@
 import json
+import os
 import re
+import urllib.parse
+import urllib.request
 import uuid
 from pathlib import Path
+from dotenv import load_dotenv
+from pydantic import BaseModel
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
 from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status as http_status
@@ -9,10 +16,10 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_, func
 
 from database import get_db
-from models import Blog, BlogLike, Bookmark, Comment, User
-from schemas import BlogCreate, BlogUpdate, BlogResponse, BlogModerateRequest
+from models import Blog, BlogLike, BlogReport, Bookmark, Comment, User
+from schemas import BlogCreate, BlogModerateRequest, BlogReportRequest, BlogResponse, BlogUpdate
 from auth import get_current_user
-from spam_filter import check_blog_spam, format_spam_reason
+from spam_filter import ai_analyze_content, check_blog_spam, format_spam_reason
 from routers.community import enrich_blogs
 from routers.notifications import dispatch_article_alerts
 
@@ -55,6 +62,157 @@ def _get_comment_counts(db: Session, blog_ids: List[int]) -> dict:
 ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"}
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
+
+SUPPORTED_LANGUAGES = {
+    "en": "English",
+    "ta": "Tamil",
+    "hi": "Hindi",
+    "te": "Telugu",
+    "ml": "Malayalam",
+    "kn": "Kannada",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "ar": "Arabic",
+    "zh-CN": "Chinese (Simplified)",
+    "ja": "Japanese",
+    "ko": "Korean",
+}
+
+_TRANSLATION_CACHE = {}
+
+
+class TranslateRequest(BaseModel):
+    title: str = ""
+    excerpt: str = ""
+    content: str = ""
+    target_lang: str
+
+
+def _translate_chunk_mymemory(text: str, target_lang: str) -> str:
+    clean = (text or "").strip()
+    if not clean:
+        return ""
+    if len(clean) <= 450:
+        params = urllib.parse.urlencode({"q": clean, "langpair": f"autodetect|{target_lang}"})
+        url = f"https://api.mymemory.translated.net/get?{params}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Papertrail/1.0"})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        translated = data.get("responseData", {}).get("translatedText")
+        return translated if isinstance(translated, str) and translated.strip() else clean
+
+    # Split long paragraphs on sentence boundaries
+    parts = re.split(r"(?<=[.!?])\s+", clean)
+    buf = ""
+    out = []
+    for part in parts:
+        if len(buf) + len(part) + 1 <= 430:
+            buf = f"{buf} {part}".strip()
+        else:
+            if buf:
+                out.append(_translate_chunk_mymemory(buf, target_lang))
+            buf = part
+    if buf:
+        out.append(_translate_chunk_mymemory(buf, target_lang))
+    return " ".join(out)
+
+
+def _translate_text_fallback(text: str, target_lang: str) -> str:
+    if not (text or "").strip():
+        return ""
+    paragraphs = text.split("\n")
+    translated_paras = []
+    for p in paragraphs:
+        if not p.strip():
+            translated_paras.append("")
+        else:
+            translated_paras.append(_translate_chunk_mymemory(p, target_lang))
+    return "\n".join(translated_paras)
+
+
+def _translate_with_gemini(title: str, excerpt: str, content: str, lang_name: str):
+    api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    if not api_key:
+        return None
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+    prompt = (
+        f"Translate the following blog post into {lang_name}. "
+        f"Preserve paragraph breaks and tone accurately. "
+        f'Return ONLY valid JSON (no markdown fences) with keys "title", "excerpt", "content".\n\n'
+        f"{json.dumps({'title': title, 'excerpt': excerpt, 'content': content})}"
+    )
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.2},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        raw = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```$", "", raw)
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict) and "content" in parsed:
+            return parsed
+    except Exception:
+        return None
+    return None
+
+
+# 0d. Translate any blog into any supported language
+@router.post("/translate")
+def translate_blog(
+    payload: TranslateRequest,
+    current_user: User = Depends(get_current_user),
+):
+    lang = (payload.target_lang or "").strip()
+    if lang not in SUPPORTED_LANGUAGES:
+        raise HTTPException(status_code=400, detail=f"Unsupported language code: {lang}")
+
+    cache_key = (lang, payload.title.strip(), payload.excerpt.strip(), payload.content.strip())
+    if cache_key in _TRANSLATION_CACHE:
+        return _TRANSLATION_CACHE[cache_key]
+
+    lang_name = SUPPORTED_LANGUAGES[lang]
+    gem = _translate_with_gemini(payload.title, payload.excerpt, payload.content, lang_name)
+    if gem:
+        result = {
+            "target_lang": lang,
+            "language_name": lang_name,
+            "title": str(gem.get("title") or payload.title),
+            "excerpt": str(gem.get("excerpt") or payload.excerpt),
+            "content": str(gem.get("content") or payload.content),
+            "provider": "gemini",
+        }
+        _TRANSLATION_CACHE[cache_key] = result
+        return result
+
+    try:
+        result = {
+            "target_lang": lang,
+            "language_name": lang_name,
+            "title": _translate_text_fallback(payload.title, lang) if payload.title else "",
+            "excerpt": _translate_text_fallback(payload.excerpt, lang) if payload.excerpt else "",
+            "content": _translate_text_fallback(payload.content, lang) if payload.content else "",
+            "provider": "mymemory",
+        }
+        _TRANSLATION_CACHE[cache_key] = result
+        return result
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Translation service unavailable ({str(exc)[:120]}). Try again shortly.",
+        )
 
 
 # 0. Upload a cover image from the user's computer
@@ -403,6 +561,84 @@ def moderate_blog(
     db.commit()
     db.refresh(blog)
     return enrich_blogs(db, [blog], current_user)[0]
+
+
+# 6b. Report a blog — triggers AI spam/abuse analysis & hides from Feed if flagged
+@router.post("/{blog_id}/report")
+def report_blog(
+    blog_id: int,
+    payload: BlogReportRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    blog = db.query(Blog).filter(Blog.id == blog_id).first()
+    if not blog:
+        raise HTTPException(status_code=404, detail="Blog not found")
+    if blog.owner_id == current_user.id:
+        raise HTTPException(status_code=400, detail="You cannot report your own blog.")
+
+    existing = (
+        db.query(BlogReport)
+        .filter(BlogReport.blog_id == blog_id, BlogReport.reporter_id == current_user.id)
+        .first()
+    )
+    if existing:
+        existing.reason = (payload.reason or existing.reason).strip()[:120]
+        existing.details = (payload.details or "").strip()[:400]
+    else:
+        db.add(
+            BlogReport(
+                blog_id=blog_id,
+                reporter_id=current_user.id,
+                reason=(payload.reason or "Spam / unwanted content").strip()[:120],
+                details=(payload.details or "").strip()[:400],
+            )
+        )
+    db.commit()
+
+    all_reports = db.query(BlogReport).filter(BlogReport.blog_id == blog_id).all()
+    report_count = len(all_reports)
+    blog.report_count = report_count
+    reasons_list = [f"{r.reason}: {r.details}".strip(": ") for r in all_reports]
+
+    is_abuse_report = any(
+        kw in (payload.reason or "").lower()
+        for kw in ("abuse", "abusive", "harassment", "hate", "threat")
+    )
+
+    ai_triggered = report_count >= 2 or is_abuse_report
+    verdict = blog.moderation_status or "approved"
+    ai_reason = ""
+    provider = "none"
+
+    if ai_triggered:
+        ai_res = ai_analyze_content(blog.title, blog.content, report_reasons=reasons_list)
+        provider = ai_res["provider"]
+        verdict = ai_res["status"]
+        ai_reason = format_spam_reason(ai_res["reasons"])
+        blog.spam_score = max(blog.spam_score or 0, ai_res["spam_score"])
+        if ai_res["is_spam"] or ai_res["is_abusive"]:
+            blog.is_spam = True
+            blog.moderation_status = "spam"
+            blog.spam_reason = ai_reason or "Flagged as spam/abusive by AI moderation"
+        elif verdict == "pending" and blog.moderation_status == "approved":
+            blog.moderation_status = "pending"
+            blog.spam_reason = ai_reason or "Flagged for moderation review"
+    elif blog.moderation_status == "approved":
+        blog.moderation_status = "pending"
+        blog.spam_reason = f"Reported: {payload.reason}"
+
+    blog.updated_at = datetime.utcnow()
+    db.commit()
+
+    return {
+        "report_count": report_count,
+        "ai_triggered": ai_triggered,
+        "provider": provider,
+        "verdict": blog.moderation_status,
+        "hidden_from_feed": bool(blog.is_spam or blog.moderation_status in ("spam", "hidden")),
+        "reason": blog.spam_reason,
+    }
 
 
 # 7. Delete a blog

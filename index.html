@@ -60,15 +60,16 @@
           </div>
         </div>
 
+        <button class="nav-item" data-view="feed" style="margin:6px 0 8px;">
+          <span class="nav-text">Feed</span>
+        </button>
+
         <div class="nav-group" data-nav-group="community">
           <button type="button" class="nav-group-toggle" data-toggle-group="community" aria-expanded="false">
             <span class="nav-label">COMMUNITY</span>
             <span class="nav-chevron" aria-hidden="true">▾</span>
           </button>
           <div class="nav-group-items">
-            <button class="nav-item" data-view="feed">
-              <span class="nav-text">Feed</span>
-            </button>
             <button class="nav-item" data-view="community">
               <span class="nav-text">Community reader</span>
             </button>
@@ -156,6 +157,15 @@
             <span class="crumb-sep">/</span>
             <strong id="breadcrumbTitle">All stories</strong>
           </div>
+        </div>
+
+        <div class="global-search-wrap" id="globalSearchWrap">
+          <label class="global-search-box">
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input type="search" id="globalSearchInput" placeholder="Search users, blogs…" autocomplete="off" aria-label="Global search for users and blogs">
+            <kbd class="search-kbd">⌘K</kbd>
+          </label>
+          <div class="global-search-dropdown hidden" id="globalSearchDropdown" role="listbox" aria-label="Search results"></div>
         </div>
 
         <div class="topbar-right">
@@ -582,6 +592,25 @@
             <span class="comment-date" id="streamCountLabel">Swipe up for next</span>
           </div>
           <div class="stream-nav-arrows">
+            <select id="streamTranslateSelect" class="translate-select" aria-label="Translate current story">
+              <option value="">🌐 Translate…</option>
+              <option value="en">English</option>
+              <option value="ta">Tamil</option>
+              <option value="hi">Hindi</option>
+              <option value="te">Telugu</option>
+              <option value="ml">Malayalam</option>
+              <option value="kn">Kannada</option>
+              <option value="es">Spanish</option>
+              <option value="fr">French</option>
+              <option value="de">German</option>
+              <option value="it">Italian</option>
+              <option value="pt">Portuguese</option>
+              <option value="ru">Russian</option>
+              <option value="ar">Arabic</option>
+              <option value="zh-CN">Chinese</option>
+              <option value="ja">Japanese</option>
+              <option value="ko">Korean</option>
+            </select>
             <button type="button" class="icon-btn" id="streamPrevBtn" title="Previous story" aria-label="Previous story">↑</button>
             <button type="button" class="icon-btn" id="streamNextBtn" title="Next story" aria-label="Next story">↓</button>
           </div>
@@ -747,7 +776,28 @@
     <article class="reader-modal">
       <div class="reader-top">
         <span class="eyebrow" id="readerCategory">STORY</span>
-        <button class="icon-btn" id="closeReaderBtn" aria-label="Close story">✕</button>
+        <div class="reader-top-controls">
+          <select id="readerTranslateSelect" class="translate-select" aria-label="Translate blog">
+            <option value="">🌐 Translate…</option>
+            <option value="en">English</option>
+            <option value="ta">Tamil (தமிழ்)</option>
+            <option value="hi">Hindi (हिन्दी)</option>
+            <option value="te">Telugu (తెలుగు)</option>
+            <option value="ml">Malayalam (മലയാളം)</option>
+            <option value="kn">Kannada (ಕನ್ನಡ)</option>
+            <option value="es">Spanish (Español)</option>
+            <option value="fr">French (Français)</option>
+            <option value="de">German (Deutsch)</option>
+            <option value="it">Italian (Italiano)</option>
+            <option value="pt">Portuguese (Português)</option>
+            <option value="ru">Russian (Русский)</option>
+            <option value="ar">Arabic (العربية)</option>
+            <option value="zh-CN">Chinese (中文)</option>
+            <option value="ja">Japanese (日本語)</option>
+            <option value="ko">Korean (한국어)</option>
+          </select>
+          <button class="icon-btn" id="closeReaderBtn" aria-label="Close story">✕</button>
+        </div>
       </div>
       <div class="reader-cover-wrap hidden" id="readerCoverWrap">
         <img id="readerCoverImg" alt="Story cover image">
@@ -780,6 +830,10 @@
           <button type="button" class="engage-btn" id="readerShareBtn">
             <span class="engage-icon">↗</span>
             <span>Share</span>
+          </button>
+          <button type="button" class="engage-btn hidden" id="readerReportBtn">
+            <span>⚑</span>
+            <span>Report</span>
           </button>
         </div>
         <div class="reader-owner-actions" id="readerOwnerActions">
@@ -1243,6 +1297,35 @@
       <button type="submit" class="ai-send-btn" id="aiSendBtn" aria-label="Send message">↑</button>
     </form>
   </section>
+
+  <!-- Report Blog Modal (AI Spam & Abuse Review) -->
+  <div class="modal-backdrop hidden" id="reportBlogModal" role="dialog" aria-modal="true" aria-labelledby="reportBlogModalTitle">
+    <div class="editor-modal category-modal">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">TRUST &amp; SAFETY · AI REVIEW</p>
+          <h2 id="reportBlogModalTitle">Report this story</h2>
+        </div>
+        <button class="icon-btn" id="closeReportBlogModalBtn" aria-label="Close report modal">✕</button>
+      </div>
+      <form id="reportBlogForm" style="display:flex;flex-direction:column;gap:12px;">
+        <input type="hidden" id="reportBlogId">
+        <label class="field-label" for="reportBlogReason">Why are you reporting this blog?</label>
+        <select id="reportBlogReason" required>
+          <option value="Spam / unwanted promotional content">Spam / unwanted promotional content</option>
+          <option value="Abusive language, harassment, or hate speech">Abusive language, harassment, or hate speech</option>
+          <option value="Gibberish / fake / meaningless content">Gibberish / fake / meaningless content</option>
+          <option value="Misleading / scam">Misleading / scam</option>
+        </select>
+        <label class="field-label" for="reportBlogDetails">Extra details <span class="optional">(optional)</span></label>
+        <textarea id="reportBlogDetails" class="excerpt-input" rows="3" maxlength="400" placeholder="Help our AI moderator understand the issue…"></textarea>
+        <div class="editor-footer">
+          <button type="button" class="secondary-btn" id="cancelReportBlogBtn">Cancel</button>
+          <button type="submit" class="danger-btn">Submit report</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <!-- Live Papertrail Pop-Out Notification Stack (Top-Right) -->
   <div class="pt-notif-stack" id="ptNotifStack" aria-live="polite" aria-label="Papertrail notifications"></div>

@@ -32,6 +32,7 @@ ensure_columns("blogs", [
     ("spam_score", "INTEGER NOT NULL DEFAULT 0"),
     ("spam_reason", "VARCHAR(255) DEFAULT ''"),
     ("moderation_status", "VARCHAR(20) NOT NULL DEFAULT 'approved'"),
+    ("report_count", "INTEGER NOT NULL DEFAULT 0"),
 ])
 
 ensure_columns("users", [
