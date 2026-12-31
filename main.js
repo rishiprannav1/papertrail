@@ -2999,6 +2999,12 @@ function setView(view) {
   $('pageTitle').innerHTML = `${titles[view] || 'All stories'}<span class="heading-period">.</span>`;
   $('breadcrumbTitle').textContent = titles[view] || 'All stories';
   document.querySelectorAll('.nav-item').forEach(btn => btn.classList.toggle('active', btn.dataset.view === view));
+  const activeItem = document.querySelector(`.nav-item[data-view="${view}"]`);
+  const parentGroup = activeItem?.closest('.nav-group');
+  if (parentGroup) {
+    parentGroup.classList.add('open');
+    parentGroup.querySelector('.nav-group-toggle')?.setAttribute('aria-expanded', 'true');
+  }
   document.querySelectorAll('#mobileBottomNav .mob-nav-btn[data-mob-view]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.mobView === view);
   });
@@ -3663,6 +3669,16 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('click', () => setView(btn.dataset.view)));
+
+  // Collapsible sidebar group headings
+  document.querySelectorAll('.nav-group-toggle[data-toggle-group]').forEach(toggle => {
+    toggle.addEventListener('click', () => {
+      const group = toggle.closest('.nav-group');
+      if (!group) return;
+      const isOpen = group.classList.toggle('open');
+      toggle.setAttribute('aria-expanded', String(isOpen));
+    });
+  });
   $('categoryRow')?.addEventListener('click', event => {
     const btn = event.target.closest('button.chip');
     if (!btn) return;

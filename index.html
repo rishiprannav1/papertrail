@@ -37,64 +37,95 @@
       </button>
 
       <nav class="sidebar-nav" aria-label="Story views">
-        <p class="nav-label">WORKSPACE</p>
-        <button class="nav-item active" data-view="all">
-          <span class="nav-text">All stories</span>
-          <span class="nav-badge" id="allCount">0</span>
-        </button>
-        <button class="nav-item" data-view="published">
-          <span class="nav-text">Published</span>
-        </button>
-        <button class="nav-item" data-view="drafts">
-          <span class="nav-text">Drafts</span>
-        </button>
-        <button class="nav-item" data-view="scheduled">
-          <span class="nav-text">Scheduled</span>
-          <span class="nav-badge badge-warn" id="scheduledCount">0</span>
-        </button>
-        <p class="nav-label" style="margin-top:14px;">COMMUNITY</p>
-        <button class="nav-item" data-view="feed">
-          <span class="nav-text">Feed</span>
-        </button>
-        <button class="nav-item" data-view="community">
-          <span class="nav-text">Community reader</span>
-        </button>
-        <button class="nav-item" data-view="bookmarks">
-          <span class="nav-text">Bookmarks</span>
-          <span class="nav-badge" id="bookmarkCount">0</span>
-        </button>
-        <button class="nav-item" data-view="likes">
-          <span class="nav-text">Liked stories</span>
-          <span class="nav-badge" id="likedCount">0</span>
-        </button>
-        <button class="nav-item" data-view="profile">
-          <span class="nav-text">My profile</span>
-        </button>
-        <button class="nav-item" data-view="members">
-          <span class="nav-text">Members</span>
-          <span class="nav-badge" id="membersCount">0</span>
-        </button>
-        <button class="nav-item" data-view="messages">
-          <span class="nav-text">Messages</span>
-          <span class="nav-badge badge-warn" id="dmUnreadCount">0</span>
-        </button>
-        <p class="nav-label" style="margin-top:14px;">REACH</p>
-        <button class="nav-item" data-view="notifications">
-          <span class="nav-text">Notifications</span>
-          <span class="nav-badge badge-warn" id="notifCount">0</span>
-        </button>
-        <button class="nav-item" data-view="newsletters">
-          <span class="nav-text">Newsletters</span>
-        </button>
-        <p class="nav-label" style="margin-top:14px;">MODERATION</p>
-        <button class="nav-item" data-view="moderation">
-          <span class="nav-text">Moderation</span>
-          <span class="nav-badge badge-warn" id="moderationCount">0</span>
-        </button>
-        <button class="nav-item" data-view="spam">
-          <span class="nav-text">Spam filter</span>
-          <span class="nav-badge badge-danger" id="spamCount">0</span>
-        </button>
+        <div class="nav-group open" data-nav-group="workspace">
+          <button type="button" class="nav-group-toggle" data-toggle-group="workspace" aria-expanded="true">
+            <span class="nav-label">WORKSPACE</span>
+            <span class="nav-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div class="nav-group-items">
+            <button class="nav-item active" data-view="all">
+              <span class="nav-text">All stories</span>
+              <span class="nav-badge" id="allCount">0</span>
+            </button>
+            <button class="nav-item" data-view="published">
+              <span class="nav-text">Published</span>
+            </button>
+            <button class="nav-item" data-view="drafts">
+              <span class="nav-text">Drafts</span>
+            </button>
+            <button class="nav-item" data-view="scheduled">
+              <span class="nav-text">Scheduled</span>
+              <span class="nav-badge badge-warn" id="scheduledCount">0</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="nav-group" data-nav-group="community">
+          <button type="button" class="nav-group-toggle" data-toggle-group="community" aria-expanded="false">
+            <span class="nav-label">COMMUNITY</span>
+            <span class="nav-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div class="nav-group-items">
+            <button class="nav-item" data-view="feed">
+              <span class="nav-text">Feed</span>
+            </button>
+            <button class="nav-item" data-view="community">
+              <span class="nav-text">Community reader</span>
+            </button>
+            <button class="nav-item" data-view="bookmarks">
+              <span class="nav-text">Bookmarks</span>
+              <span class="nav-badge" id="bookmarkCount">0</span>
+            </button>
+            <button class="nav-item" data-view="likes">
+              <span class="nav-text">Liked stories</span>
+              <span class="nav-badge" id="likedCount">0</span>
+            </button>
+            <button class="nav-item" data-view="profile">
+              <span class="nav-text">My profile</span>
+            </button>
+            <button class="nav-item" data-view="members">
+              <span class="nav-text">Members</span>
+              <span class="nav-badge" id="membersCount">0</span>
+            </button>
+            <button class="nav-item" data-view="messages">
+              <span class="nav-text">Messages</span>
+              <span class="nav-badge badge-warn" id="dmUnreadCount">0</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="nav-group" data-nav-group="reach">
+          <button type="button" class="nav-group-toggle" data-toggle-group="reach" aria-expanded="false">
+            <span class="nav-label">REACH</span>
+            <span class="nav-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div class="nav-group-items">
+            <button class="nav-item" data-view="notifications">
+              <span class="nav-text">Notifications</span>
+              <span class="nav-badge badge-warn" id="notifCount">0</span>
+            </button>
+            <button class="nav-item" data-view="newsletters">
+              <span class="nav-text">Newsletters</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="nav-group" data-nav-group="moderation">
+          <button type="button" class="nav-group-toggle" data-toggle-group="moderation" aria-expanded="false">
+            <span class="nav-label">MODERATION</span>
+            <span class="nav-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div class="nav-group-items">
+            <button class="nav-item" data-view="moderation">
+              <span class="nav-text">Moderation</span>
+              <span class="nav-badge badge-warn" id="moderationCount">0</span>
+            </button>
+            <button class="nav-item" data-view="spam">
+              <span class="nav-text">Spam filter</span>
+              <span class="nav-badge badge-danger" id="spamCount">0</span>
+            </button>
+          </div>
+        </div>
       </nav>
 
       <div class="sidebar-account" id="sidebarAccount">

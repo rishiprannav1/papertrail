@@ -5418,3 +5418,133 @@ body {
   align-self: flex-end;
   white-space: nowrap;
 }
+
+
+/* =========================================================
+   Fixed Sidebar, Scrollable Main Pane & Collapsible Nav Groups
+   ========================================================= */
+
+@media (min-width: 769px) {
+  html,
+  body {
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .app-shell {
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 24px 18px 18px;
+  }
+
+  .sidebar-nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+    scrollbar-width: thin;
+  }
+
+  .sidebar-account {
+    flex-shrink: 0;
+    margin-top: auto;
+  }
+
+  .main-area {
+    height: 100vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scroll-behavior: smooth;
+    max-width: none;
+    margin: 0;
+    padding: 24px 48px 56px;
+  }
+}
+
+/* Collapsible Sidebar Accordion Groups */
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+
+.nav-group-toggle {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.nav-group-toggle:hover {
+  background: var(--surface-hover);
+}
+
+.nav-group-toggle .nav-label {
+  padding: 0;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--ink-muted);
+}
+
+.nav-group.open .nav-group-toggle .nav-label {
+  color: var(--ink);
+}
+
+.nav-chevron {
+  font-size: 12px;
+  color: var(--ink-muted);
+  transition: transform 0.2s ease;
+  line-height: 1;
+}
+
+.nav-group:not(.open) .nav-chevron {
+  transform: rotate(-90deg);
+}
+
+.nav-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 4px;
+}
+
+.nav-group:not(.open) .nav-group-items {
+  display: none;
+}
+
+/* Keep mobile drawer account card pinned to bottom */
+@media (max-width: 768px) {
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .sidebar-account {
+    flex-shrink: 0;
+    margin-top: auto;
+  }
+}
